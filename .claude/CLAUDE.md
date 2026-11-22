@@ -146,8 +146,8 @@ Use Luna's font objects (`LunaFontNormalHuge` etc., see `utils/Style.lua`; same 
 | BuffAlerts.lua | `BuffAlerts` | Aura sound alerts via `C_UnitAuras.AddAuraSound`; owns the shared sound list |
 | ProcAlerts.lua | `ProcAlerts` | Sound alerts on spell activation overlay (proc) glows |
 | NameplateColors.lua | `NameplateColors` | Tank-threat coloring of Blizzard enemy nameplates |
-| NameplateQuestMarks.lua | `NameplateQuestMarks` | Kill/loot icon, objective progress and a coloured outline (Luna's own textures; Blizzard's border and threat-coloured bar untouched) on nameplates of active-quest units, including world quests (settings in `nameplateColors.questMarks`) |
-| NameplateCastTarget.lua | `NameplateCastTarget` | Red outline (outside the quest outline) on enemy nameplates while their cast targets you, via `UnitIsSpellTarget(unit, "player")` through `SetAlphaFromBoolean` (secret-safe); Retail and Forever (settings in `nameplateColors.castTarget`) |
+| NameplateQuestMarks.lua | `NameplateQuestMarks` | Kill/loot icon, objective progress and a coloured outline (Luna's copy of Blizzard's selection-border art; on your target Blizzard's own selection border is tinted instead, and restored when not a quest mob; threat-coloured bar untouched) on nameplates of active-quest units, including world quests (settings in `nameplateColors.questMarks`) |
+| NameplateCastTarget.lua | `NameplateCastTarget` | Red outline on enemy nameplates while their cast targets you, via `UnitIsSpellTarget(unit, "player")` (secret-safe: `Set*FromBoolean`). Plates with Blizzard's selection art share one glow box with the quest outline (`NameplateQuestMarks.SetCastTarget`; red overrides the quest colour); others get a line outline; Retail and Forever (settings in `nameplateColors.castTarget`) |
 | CooldownManager.lua | `CooldownManager` | Repositions Blizzard Cooldown Manager viewer icons/bars into custom grids |
 | CompactGroupFinder.lua | `CompactGroupFinder` | Compact row layout for the Group Finder list |
 | qualityOfLife/QualityOfLife.lua | `QualityOfLife` | QoL framework: settings, `Enabled()`, submodule registry |

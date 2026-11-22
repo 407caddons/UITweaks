@@ -124,6 +124,12 @@ function Bags.IsNewItem(bag, slot, itemID)
     return record and record.id == itemID and record.newCount > 0 or false
 end
 function Bags.HasNewItemBaseline() return initialized end
+-- Moves every new item into its normal category (until it is gained again).
+function Bags.ClearNewItems()
+    for _, record in pairs(previous) do record.newCount = 0 end
+    startupLoot = {}
+    Bags.QueueRefresh()
+end
 
 -- PLAYER_LOGIN can precede inventory hydration. The settling deadline starts
 -- once per login, never sliding indefinitely with subsequent bag updates.

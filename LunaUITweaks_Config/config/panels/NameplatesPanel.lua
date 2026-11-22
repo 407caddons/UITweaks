@@ -41,6 +41,7 @@ function addon.ConfigSetup.Nameplates(panel)
         { "idle", "Out of combat" },
         { "idleNeutral", "Out of combat: neutral" },
         { "noTank", "In combat: no tank has threat" },
+        { "selfThreat", "In combat: you have threat (not a tank)" },
         { "otherTank", "In combat: another tank has threat" },
         { "selfTank", "In combat: you have threat as a tank" },
     }
@@ -52,7 +53,7 @@ function addon.ConfigSetup.Nameplates(panel)
         end, function(r, g, b)
             db[key] = { r = r, g = g, b = b }
             Colors.Refresh()
-        end, -105 - (i - 1) * 28)
+        end, -105 - (i - 1) * 24)
     end
     -- Casts at you (right column) -------------------------------------------------
     local cast = db.castTarget
@@ -77,14 +78,14 @@ function addon.ConfigSetup.Nameplates(panel)
         castColor:ClearAllPoints()
         castColor:SetPoint("TOPLEFT", panel, "TOPLEFT", 362, -130)
     end
-    local castNote = Note("Only casts aimed at you (not area or ground casts). Drawn outside the quest outline.", -162)
+    local castNote = Note("Only casts aimed at you (not area or ground casts). Shares the quest outline's box and overrides its colour while the cast lasts.", -162)
     castNote:ClearAllPoints()
     castNote:SetPoint("TOPLEFT", 362, -162)
     castNote:SetWidth(260)
 
     Note("Uses Blizzard's existing nameplates. Tank roles come from the group role assignment. If you pull threat "
-        .. "as DPS or healer, the no-tank colour applies. When threat information is restricted or unavailable, "
-        .. "Blizzard's normal colours are used.", -248)
+        .. "as DPS or healer (or solo as a non-tank), the not-a-tank colour applies. When threat information is "
+        .. "restricted or unavailable, Blizzard's normal colours are used.", -248)
 
     -- Quest marks ---------------------------------------------------------------
     local marks = db.questMarks

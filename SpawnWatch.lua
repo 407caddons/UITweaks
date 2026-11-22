@@ -14,6 +14,7 @@ local pendingAttributes = false
 local openedByLayout = false
 local pendingHide = false -- closed in combat: invisible now, hidden when combat ends
 local flashUntil = 0
+local skipGUID -- the creature a name was copied from; it does not count as a sighting
 
 local EVENTS = { "NAME_PLATE_UNIT_ADDED", "UPDATE_MOUSEOVER_UNIT", "PLAYER_TARGET_CHANGED" }
 
@@ -84,6 +85,7 @@ local function MatchedName(unit)
     -- Corpses keep their name; only a living creature counts as a sighting.
     local dead = UnitIsDead(unit)
     if not addon.Secret.IsPublic(dead) or dead then return nil end
+    if skipGUID and addon.Secret.SafeUnitGUID(unit) == skipGUID then return nil end
     local name = UnitName(unit)
     if type(name) ~= "string" or not addon.Secret.CanAccessValue(name) then return nil end
     if name:lower():sub(1, #query) == query then return name end
@@ -239,6 +241,35 @@ local function Ensure()
     end)
     edit:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
     edit:SetScript("OnEditFocusLost", function() UpdateDisplay() end)
+    edit:SetScript("OnTextChanged", function(_, userInput) if userInput then skipGUID = nil end end)
+
+    -- Copies the target's name to find more of the same creature; the target
+    -- itself is ignored so it does not end the watch straight away.
+    local copy = CreateFrame("Button", nil, frame, "UIPanelButtonTemplate")
+    copy:SetSize(78, 18)
+    copy:SetPoint("TOPRIGHT", -28, -6)
+    copy:SetText("From target")
+    copy:SetNormalFontObject("GameFontHighlightSmall")
+    copy:SetHighlightFontObject("GameFontHighlightSmall")
+    copy:SetScript("OnClick", function()
+        local name = UnitExists("target") and not UnitIsPlayer("target") and addon.Secret.SafeUnitName("target")
+        if type(name) ~= "string" or name == "" then
+            status:SetText("|cFFFF5555Target a creature first|r")
+            return
+        end
+        if state == "watching" then Stop() end
+        edit:SetText(name)
+        edit:ClearFocus()
+        skipGUID = addon.Secret.SafeUnitGUID("target")
+        UpdateDisplay()
+    end)
+    copy:SetScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_TOP")
+        GameTooltip:SetText("Copy name from target")
+        GameTooltip:AddLine("Fills in your target's name so you can watch for more of them. The creature you have targeted does not count.", 1, 1, 1, true)
+        GameTooltip:Show()
+    end)
+    copy:SetScript("OnLeave", GameTooltip_Hide)
 
     toggle = CreateFrame("Button", nil, frame, "UIPanelButtonTemplate")
     toggle:SetSize(64, 22)

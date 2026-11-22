@@ -292,6 +292,7 @@ local function OnEvent(self, event, ...)
                 idle = { r = 0.65, g = 0.55, b = 0.18 },
                 idleNeutral = { r = 0.90, g = 0.82, b = 0.45 }, -- out of combat, neutral mobs
                 noTank = { r = 0.85, g = 0.20, b = 0.20 },
+                selfThreat = { r = 1.00, g = 0.50, b = 0.10 }, -- you (not a tank) have threat
                 otherTank = { r = 0.25, g = 0.50, b = 0.90 },
                 selfTank = { r = 0.25, g = 0.75, b = 0.35 },
                 tapped = { r = 0.55, g = 0.55, b = 0.55 }, -- mob tagged by someone else
@@ -942,6 +943,11 @@ local function OnEvent(self, event, ...)
             elseif cmd == "paste" then
                 if addonTable.Coordinates and addonTable.Coordinates.ShowPasteDialog then
                     addonTable.Coordinates.ShowPasteDialog()
+                end
+                return
+            elseif cmd == "npdebug" then
+                if addonTable.NameplateQuestMarks and addonTable.NameplateQuestMarks.DebugTarget then
+                    addonTable.NameplateQuestMarks.DebugTarget()
                 end
                 return
             elseif cmd == "perf" then

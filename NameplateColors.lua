@@ -89,6 +89,8 @@ function Colors.State(unit)
 
     local holding, uncertain = CheckTank("player", unit)
     if holding then return "selfTank" end
+    -- You (not a tank) have pulled threat: takes priority over "no tank".
+    if not uncertain and HasThreat("player", unit) then return "selfThreat" end
     if candidatesDirty then RebuildCandidates() end
     for i = 1, #candidates do
         local token = candidates[i]

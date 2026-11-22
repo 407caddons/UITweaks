@@ -7,9 +7,14 @@
 -- through SetAlphaFromBoolean without ever being branched on. Ground-targeted and
 -- area casts have no target and are never highlighted.
 --
--- Taint safety: Blizzard nameplate frames are only read (to anchor). The outline
--- is an addon-owned, unprotected child frame of a non-forbidden plate. It sits
--- outside the quest-mark outline (NameplateQuestMarks.lua) so both can show.
+-- Plates with Blizzard's selection-border art share one glow box with the quest
+-- marks (NameplateQuestMarks.SetCastTarget): it turns red while the cast targets
+-- you and falls back to the quest colour (or nothing) when it ends. Other plates
+-- get this module's own line outline, outside the quest-mark outline.
+--
+-- Taint safety: the line outline is an addon-owned, unprotected child frame of a
+-- non-forbidden plate; Blizzard frames are only read to anchor it. The glow's
+-- handling of Blizzard's selection border is described in NameplateQuestMarks.
 local _, addon = ...
 local Cast = {}
 addon.NameplateCastTarget = Cast
@@ -104,9 +109,16 @@ local function Place(outline, plate)
     if ok and Public(level) and type(level) == "number" then outline:SetFrameLevel(level + 4) end
 end
 
+-- The shared glow box (NameplateQuestMarks); nil targeted clears the cast.
+local function Glow(unit, targeted)
+    local Marks = addon.NameplateQuestMarks
+    return Marks and Marks.SetCastTarget and Marks.SetCastTarget(unit, targeted) or false
+end
+
 local function Hide(unit)
     local plate = PlateFor(unit)
     if plate and outlines[plate] then outlines[plate]:Hide() end
+    Glow(unit, nil)
 end
 
 -- Shows the outline when this unit's current cast targets the player.
@@ -114,17 +126,21 @@ local function Update(unit)
     local plate = PlateFor(unit)
     if not plate then return end
     if not Enabled() then
-        if outlines[plate] then outlines[plate]:Hide() end
+        Hide(unit)
         return
     end
     -- Hostile casters only: friendly plates casting heals at you stay plain.
     local ok, hostile = pcall(UnitCanAttack, "player", unit)
     if ok and Public(hostile) and not hostile then
-        if outlines[plate] then outlines[plate]:Hide() end
+        Hide(unit)
         return
     end
     local readOk, targeted = pcall(UnitIsSpellTarget, unit, "player")
     if not readOk or not IsCasting(unit) then
+        Hide(unit)
+        return
+    end
+    if Glow(unit, targeted) then
         if outlines[plate] then outlines[plate]:Hide() end
         return
     end
@@ -174,11 +190,11 @@ end
 function Cast.UpdateSettings()
     SyncEvents()
     for _, outline in pairs(outlines) do outline:Hide() end
-    if Enabled() and C_NamePlate and C_NamePlate.GetNamePlates then
-        for _, plate in ipairs(C_NamePlate.GetNamePlates()) do
-            local unit = plate.namePlateUnitToken
-            if Public(unit) and unit then Update(unit) end
-        end
+    local Marks = addon.NameplateQuestMarks
+    if Marks and Marks.ClearCastTargets then Marks.ClearCastTargets() end
+    if Enabled() then
+        -- By unit token: Forever plates carry no namePlateUnitToken.
+        for i = 1, 40 do Update("nameplate" .. i) end
     end
 end
 
