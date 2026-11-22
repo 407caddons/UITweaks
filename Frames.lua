@@ -60,9 +60,6 @@ function addonTable.Frames.UpdateFrames()
         f:EnableMouse(false)
         f:SetScript("OnDragStart", nil)
         f:SetScript("OnDragStop", nil)
-        if f.nudgeButtons then
-            for _, btn in pairs(f.nudgeButtons) do btn:Hide() end
-        end
     end
 
     if not UIThingsDB.frames.enabled then return end
@@ -185,106 +182,6 @@ function addonTable.Frames.UpdateFrames()
             f.nameText:SetPoint("CENTER")
         end
 
-        -- Nudge Buttons Logic
-        if not f.nudgeButtons then
-            f.nudgeButtons = {}
-
-            local function UpdateButtonLayout(frame)
-                local right = frame:GetRight()
-                local bottom = frame:GetBottom()
-                local screenRight = UIParent:GetRight()
-                local screenBottom = UIParent:GetBottom() or 0
-
-                -- Guard against nil
-                if not right or not screenRight or not bottom then return end
-
-                local bufferX = 40
-                local bufferY = 90 -- 4 buttons * ~22px each
-                local onLeft = right > (screenRight - bufferX)
-                local onTop = bottom < (screenBottom + bufferY)
-
-                local L = f.nudgeButtons.L
-                local R = f.nudgeButtons.R
-                local U = f.nudgeButtons.U
-                local D = f.nudgeButtons.D
-
-                L:ClearAllPoints()
-                R:ClearAllPoints()
-                U:ClearAllPoints()
-                D:ClearAllPoints()
-
-                if onTop then
-                    -- Stack horizontally above the frame
-                    if onLeft then
-                        L:SetPoint("BOTTOMRIGHT", f, "TOPRIGHT", 0, 2)
-                    else
-                        L:SetPoint("BOTTOMLEFT", f, "TOPLEFT", 0, 2)
-                    end
-                    R:SetPoint("LEFT", L, "RIGHT", 2, 0)
-                    U:SetPoint("LEFT", R, "RIGHT", 2, 0)
-                    D:SetPoint("LEFT", U, "RIGHT", 2, 0)
-                else
-                    -- Stack vertically beside the frame
-                    if onLeft then
-                        L:SetPoint("TOPRIGHT", f, "TOPLEFT", -2, 0)
-                    else
-                        L:SetPoint("TOPLEFT", f, "TOPRIGHT", 2, 0)
-                    end
-                    R:SetPoint("TOP", L, "BOTTOM", 0, -2)
-                    U:SetPoint("TOP", R, "BOTTOM", 0, -2)
-                    D:SetPoint("TOP", U, "BOTTOM", 0, -2)
-                end
-            end
-
-            local function UpdatePosition()
-                f:ClearAllPoints()
-                f:SetPoint("CENTER", UIParent, "CENTER", data.x, data.y)
-                -- Update Config UI if open
-                if addonTable.Config and addonTable.Config.RefreshFrameControls then
-                    addonTable.Config.RefreshFrameControls()
-                end
-
-                -- Update button layout after move (in case it crossed the threshold)
-                UpdateButtonLayout(f)
-            end
-
-            local function CreateBtn(text, relativeTo, point, rPoint, x, y, onClick)
-                local btn = LunaUITweaksAPI.Style.Button(CreateFrame("Button", nil, f, "UIPanelButtonTemplate"))
-                btn:SetSize(20, 20)
-                btn:SetPoint(point, relativeTo, rPoint, x, y)
-                btn:SetText(text)
-                btn:SetScript("OnClick", onClick)
-                return btn
-            end
-
-            -- L (Anchor for others)
-            f.nudgeButtons.L = CreateBtn("L", f, "TOPLEFT", "TOPRIGHT", 2, 0, function()
-                data.x = data.x - 1
-                UpdatePosition()
-            end)
-
-            -- R
-            f.nudgeButtons.R = CreateBtn("R", f.nudgeButtons.L, "TOP", "BOTTOM", 0, -2, function()
-                data.x = data.x + 1
-                UpdatePosition()
-            end)
-
-            -- U
-            f.nudgeButtons.U = CreateBtn("U", f.nudgeButtons.R, "TOP", "BOTTOM", 0, -2, function()
-                data.y = data.y + 1
-                UpdatePosition()
-            end)
-
-            -- D
-            f.nudgeButtons.D = CreateBtn("D", f.nudgeButtons.U, "TOP", "BOTTOM", 0, -2, function()
-                data.y = data.y - 1
-                UpdatePosition()
-            end)
-
-            -- Expose UpdateLayout for Initial/Drag calls
-            f.UpdateButtonLayout = UpdateButtonLayout
-        end
-
         -- Interaction
         if not data.locked then
             f:EnableMouse(true)
@@ -324,22 +221,10 @@ function addonTable.Frames.UpdateFrames()
                 if addonTable.Config and addonTable.Config.RefreshFrameControls then
                     addonTable.Config.RefreshFrameControls()
                 end
-
-                -- Update Button Layout
-                if self.UpdateButtonLayout then self.UpdateButtonLayout(self) end
             end)
-
-            -- Show Nudge Buttons
-            for _, btn in pairs(f.nudgeButtons) do btn:Show() end
-
-            -- Initial Layout Check
-            if f.UpdateButtonLayout then f.UpdateButtonLayout(f) end
         else
             f:EnableMouse(false)
             f.nameText:Hide()
-
-            -- Hide Nudge Buttons
-            for _, btn in pairs(f.nudgeButtons) do btn:Hide() end
         end
     end
 end

@@ -97,6 +97,20 @@ function Bars.Discover(key)
     Bars.Log("discovered " .. key .. " buttons=" .. #state.buttons)
     return state
 end
+-- Moving the buttons leaves the native bar frame empty in its old spot.
+-- MainActionBar accepts the mouse, so it would block any bar placed over that
+-- spot. Out of combat only; the original mouse state is restored on release.
+local function SetBarMouse(state, active)
+    if state.kind == "group" then return end
+    local bar = state.bar
+    if active then
+        if state.barMouse == nil then state.barMouse = bar:IsMouseEnabled() end
+        if bar:IsMouseEnabled() then bar:EnableMouse(false) end
+    elseif state.barMouse ~= nil then
+        bar:EnableMouse(state.barMouse)
+        state.barMouse = nil
+    end
+end
 function Bars.CaptureOriginals(state)
     if state.active or InCombatLockdown() then return end
     -- Native Edit Mode (or another owner while Luna is paused) may have changed
@@ -117,6 +131,7 @@ function Bars.Restore(state)
         if state.kind ~= "group" then Bars.RestoreButton(button) end
     end
     Bars.RestoreBarArt(state)
+    SetBarMouse(state, false)
     state.border:Hide()
     state.anchor:Hide()
     state.active = false
@@ -173,6 +188,7 @@ function Bars.Apply(reason)
                 end
                 if state.kind ~= "group" then Bars.SkinBarArt(state, s) end
                 Bars.DrawBorder(state.border, width, height, s.border and visible > 0 and bar:IsVisible())
+                SetBarMouse(state, true)
                 state.active = true
             end
         elseif state then Bars.Restore(state) end
@@ -188,6 +204,16 @@ function Bars.Apply(reason)
     Bars.RefreshHandles()
 end
 local handles = {}
+-- Luna's shared Layout Mode nudge bar: moves the saved position by whole pixels.
+local function Nudge(handle, dx, dy)
+    local s = Bars.Settings().bars[handle.key]
+    s.x, s.y = s.x + dx, s.y + dy
+    Bars.Apply("nudge")
+    if Bars.RefreshConfig then Bars.RefreshConfig() end
+end
+local function Select(handle)
+    if LunaUITweaksAPI.SelectLayoutHandle then LunaUITweaksAPI.SelectLayoutHandle(handle, handle and Nudge) end
+end
 function Bars.RefreshHandles()
     local active = LunaUITweaksAPI.IsLayoutModeActive() and not InCombatLockdown() and not Bars.EditModeActive()
     for _, definition in ipairs(Bars.definitions) do
@@ -210,6 +236,7 @@ function Bars.RefreshHandles()
                 handle:SetScript("OnDragStart", function(self)
                     if InCombatLockdown() or Bars.EditModeActive() then return end
                     self.dragging = true
+                    Select(self)
                     self:StartMoving()
                 end)
                 handle:SetScript("OnDragStop", function(self)
@@ -226,6 +253,14 @@ function Bars.RefreshHandles()
                         Bars.RefreshConfig()
                     end
                 end)
+                -- Left-click selects for nudging; right-click deselects.
+                handle:SetScript("OnMouseUp", function(self, mouse)
+                    if self.dragging or InCombatLockdown() or Bars.EditModeActive() then return end
+                    if mouse == "LeftButton" then Select(self)
+                    elseif mouse == "RightButton" and LunaUITweaksAPI.GetSelectedLayoutHandle
+                        and LunaUITweaksAPI.GetSelectedLayoutHandle() == self then Select(nil) end
+                end)
+                handle.key = key
                 handles[key] = handle
             end
             if not handle.dragging then

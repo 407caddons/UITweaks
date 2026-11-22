@@ -105,7 +105,7 @@ Use Luna's font objects (`LunaFontNormalHuge` etc., see `utils/Style.lua`; same 
 | compat/Client.lua | `Client` | Retail vs Forever (Camelot) detection; `Supports`/`SupportsWidget`/`SupportsQoL` feature gates |
 | Core.lua | `Core` | Initialization, defaults, logging, timer utility, character registry, `LunaUITweaksAPI` |
 | EventBus.lua | `EventBus` | Single-frame centralized event dispatcher for all modules |
-| LayoutMode.lua | `LayoutMode` | Shared unlock/drag mode (`/lunalayout`). Built-in modules call `LayoutMode.RegisterModule(key, {setLocked, apply, combatLocked})` and `RegisterTarget` from their own files; companions use `LunaUITweaksAPI.RegisterLayoutParticipant` / `RegisterLayoutTarget` (signatures must stay stable — used by addons outside this repo) |
+| LayoutMode.lua | `LayoutMode` | Shared unlock/drag mode (`/lunalayout`). Built-in modules call `LayoutMode.RegisterModule(key, {setLocked, apply, combatLocked})` and `RegisterTarget` from their own files; companions use `LunaUITweaksAPI.RegisterLayoutParticipant` / `RegisterLayoutTarget` (signatures must stay stable — used by addons outside this repo). Clicking a handle selects it for the shared L/R/U/D nudge bar (1px, Shift 10px, hold to repeat; placed in the first on-screen corner); nudges save through the same path as drags. Companions with their own handles join via `LunaUITweaksAPI.SelectLayoutHandle(handle, nudge)` (ActionBars does) |
 | Profiler.lua | `Profiler` | Performance profiling and CPU usage tracking (`/luit perf`) |
 | Loaders.lua | `Config` (proxy) | Load-on-demand stubs for the Config and Games companions, game key-binding globals |
 | SharedHelpers.lua | `ConfigHelpers` | Runtime-safe helpers shared by feature modules and the config addon |
