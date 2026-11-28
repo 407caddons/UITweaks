@@ -37,8 +37,9 @@ function Bars.Settings()
     end
     return db
 end
+local CONFLICTS = {"Dominos", "Bartender4", "ElvUI", "EllesmereUIActionBars"}
 function Bars.Conflict()
-    for _, name in ipairs({"Dominos", "Bartender4", "ElvUI", "EllesmereUIActionBars"}) do
+    for _, name in ipairs(CONFLICTS) do
         if C_AddOns and C_AddOns.IsAddOnLoaded(name) then return name end
     end
 end

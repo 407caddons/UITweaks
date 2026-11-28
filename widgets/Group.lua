@@ -24,8 +24,13 @@ local function GetRaidRole(unit, role, class)
         if unit and (class == "DRUID" or class == "SHAMAN" or class == "HUNTER" or class == "DEMONHUNTER") then
             local spec
             if UnitIsUnit(unit, "player") then
-                local index = GetSpecialization()
-                if index then spec = GetSpecializationInfo(index) end
+                -- C_SpecializationInfo first: the bare globals are a Retail compatibility
+                -- alias that Forever does not ship.
+                local specInfo = C_SpecializationInfo or {}
+                local getSpec = specInfo.GetSpecialization or GetSpecialization
+                local getInfo = specInfo.GetSpecializationInfo or GetSpecializationInfo
+                local index = getSpec and getSpec()
+                if index and getInfo then spec = getInfo(index) end
             else
                 local inspect = C_SpecializationInfo and C_SpecializationInfo.GetInspectSpecialization or GetInspectSpecialization
                 if inspect then spec = inspect(unit) end

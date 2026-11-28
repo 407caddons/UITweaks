@@ -4,9 +4,11 @@ local Client = {isForever = type(interface) == "number" and interface >= 16000 a
 addon.Client = Client
 Client.flavor = Client.isForever and "forever" or "retail"
 local disabled = {mplusTimer = true, talentManager = true, talentReminders = true, warehousing = true, gearReview = true,
-    queueTimer = true, compactGroupFinder = true, tankDebuffs = true, tankExternals = true, consumableReminders = true, autoLogging = true}
-local disabledWidgets = {spec = true, keystone = true, mythicRating = true, vault = true, teleports = true, battleRes = true,
+    queueTimer = true, compactGroupFinder = true, tankDebuffs = true, tankExternals = true, consumableReminders = true}
+local disabledWidgets = {keystone = true, mythicRating = true, vault = true, teleports = true, battleRes = true,
     mastery = true, vers = true, pvp = true, wheeCheck = true}
+-- Forever has no instance difficulties; its combat logging uses only these keys.
+local foreverLogKeys = {dungeons = true, raids = true}
 local disabledQoL = {movement = true, movementTts = true, timeSpiral = true, gateway = true, battleRes = true}
 function Client.Supports(feature) return not Client.isForever or not disabled[feature] end
 function Client.SupportsWidget(key) return not Client.isForever or not disabledWidgets[key] end
@@ -17,7 +19,11 @@ function Client.ApplySettings(db)
     if db.widgets then for key in pairs(disabledWidgets) do if db.widgets[key] then db.widgets[key].enabled = false end end end
     if db.qualityOfLife then for key in pairs(disabledQoL) do db.qualityOfLife[key] = false end end
     if db.combat then
-        if db.combat.combatLog then for key in pairs(db.combat.combatLog) do db.combat.combatLog[key] = false end end
+        if db.combat.combatLog then
+            for key in pairs(db.combat.combatLog) do
+                if not foreverLogKeys[key] then db.combat.combatLog[key] = false end
+            end
+        end
         if db.combat.reminders then
             db.combat.reminders.enabled = false
             for _, key in ipairs({"flask", "food", "weaponBuff", "pet", "classBuff"}) do db.combat.reminders[key] = false end

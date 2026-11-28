@@ -12,6 +12,7 @@ Bags.categories = {
     {key = "vendor", name = "Vendor", dropKind = "vendor"},
     {key = "junk", name = "Junk"},
     {key = "reagents", name = "Crafting Reagents"},
+    {key = "recipes", name = "Recipes"},
     {key = "other", name = "Other"},
 }
 local metadata = {}
@@ -122,6 +123,8 @@ function Bags.Classify(info, quest)
     if classes.Housing and data.classID == classes.Housing and data.subclassID == (housing.Decor or 0) then
         return "decor", data.name
     end
+    -- Recipes are usable (they teach a spell), so check before consumables.
+    if data.classID == (classes.Recipe or 9) then return "recipes", data.name end
     if data.reagent or data.classID == classes.Reagent or data.classID == classes.Tradegoods then return "reagents", data.name end
     if data.usable or data.classID == classes.Consumable then return "consumables", data.name end
     return "other", data.name
@@ -138,11 +141,30 @@ function Bags.GearItemLevel(info)
     if issecretvalue and issecretvalue(level) then return end
     if type(level) == "number" and level > 0 then return math.floor(level + .5) end
 end
+local interface = GetBuildInfo and select(4, GetBuildInfo())
+local isForever = type(interface) == "number" and interface >= 16000 and interface < 17000
+-- Forever's keyring (Enum.BagIndex.Keyring, -1 there; Retail uses -1 for the bank).
+Bags.keyringID = isForever and Enum.BagIndex.Keyring or nil
 function Bags.InventoryIDs()
     local ids = {}
     for id = 0, (NUM_BAG_SLOTS or 4) do ids[#ids + 1] = id end
     local reagent = Enum.BagIndex.ReagentBag
     if reagent and reagent > (NUM_BAG_SLOTS or 4) then ids[#ids + 1] = reagent end
+    if Bags.keyringID then ids[#ids + 1] = Bags.keyringID end
+    return ids
+end
+-- Equippable bank bags (Forever only; Retail tabs are not items). Forever reports
+-- each bought bank bag as a character bank tab whose ID maps to a bag slot.
+function Bags.BankBagIDs()
+    if not isForever or not C_Bank or not C_Bank.FetchPurchasedBankTabData then return {} end
+    local toInventory = C_Container.ContainerIDToInventoryID or ContainerIDToInventoryID
+    if not toInventory then return {} end
+    local ok, tabs = pcall(C_Bank.FetchPurchasedBankTabData, Enum.BankType.Character)
+    local ids = {}
+    for _, tab in ipairs(ok and type(tabs) == "table" and tabs or {}) do
+        local mapped, slot = pcall(toInventory, tab.ID)
+        if mapped and type(slot) == "number" then ids[#ids + 1] = tab.ID end
+    end
     return ids
 end
 function Bags.BankIDs(bankType)
@@ -155,13 +177,34 @@ function Bags.BankIDs(bankType)
     end
     return ids, true
 end
+-- Free space is reported per kind of bag, so an empty reagent (or quiver,
+-- soul, profession) bag doesn't hide how full the regular bags are.
+Bags.freeKinds = {{key = "bags", label = "Bags"}, {key = "reagent", label = "Reagent"}, {key = "special", label = "Special"}}
+function Bags.FreeKind(bag)
+    -- The reagent bag reports an item family too, so check its index first.
+    if Enum.BagIndex and bag == Enum.BagIndex.ReagentBag then return "reagent" end
+    local _, family = C_Container.GetContainerNumFreeSlots(bag)
+    if family and family ~= 0 then return "special" end
+    return "bags"
+end
 -- Every slot appears exactly once, including empty slots (which remain valid drop targets).
+-- free[kind] lists that kind's empty slots; freeIDs[kind] its bags, full ones included.
 function Bags.Scan(ids, groupNew)
-    local result = {empty = {}, occupied = 0, capacity = 0}
+    local result = {empty = {}, occupied = 0, capacity = 0, free = {}, freeIDs = {}}
     for _, category in ipairs(Bags.categories) do result[category.key] = {} end
     for _, bag in ipairs(ids) do
+        -- Keyring slots hold only keys: its keys are listed, its free slots are
+        -- not counted as bag space.
+        local keyring = bag == Bags.keyringID
+        local kind = not keyring and Bags.FreeKind(bag)
+        if kind then
+            result.free[kind] = result.free[kind] or {}
+            result.freeIDs[kind] = result.freeIDs[kind] or {}
+            local list = result.freeIDs[kind]
+            list[#list + 1] = bag
+        end
         for slot = 1, C_Container.GetContainerNumSlots(bag) do
-            result.capacity = result.capacity + 1
+            if not keyring then result.capacity = result.capacity + 1 end
             local info = C_Container.GetContainerItemInfo(bag, slot)
             local entry = {bag = bag, slot = slot, info = info}
             if info and info.itemID then
@@ -174,9 +217,12 @@ function Bags.Scan(ids, groupNew)
                 if mark then category = mark == "favorite" and "favorites" or "vendor" end
                 entry.name = name or ""
                 result[category][#result[category] + 1] = entry
-                result.occupied = result.occupied + 1
-            else
+                if not keyring then result.occupied = result.occupied + 1 end
+            elseif not keyring then
+                entry.freeKind = kind
                 result.empty[#result.empty + 1] = entry
+                local free = result.free[kind]
+                free[#free + 1] = entry
             end
         end
     end

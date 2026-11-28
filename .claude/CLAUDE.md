@@ -4,7 +4,7 @@ Be surgical with updates and only change the specific section of code required a
 
 ## Project Overview
 
-LunaUITweaks is a World of Warcraft 12.0 (retail) addon providing UI enhancements: quest reminders, quest auto-accept, talent change reminders, talent loadout manager, auto-repair/durability warnings, loot toast notifications, combat timer, custom layout frames, personal order alerts, AH filtering, custom cast bar, M+ dungeon timer, map coordinates, info widgets, damage meter, XP/rep bar, queue timer, warehousing/bank management, addon version checking, performance profiler, and mini-games. Published to CurseForge (project ID 1450486).
+LunaUITweaks is a World of Warcraft addon for Retail 12.x and WoW Forever (Camelot client, interface 16001; see `FOREVER.md`) providing UI enhancements: quest reminders, quest auto-accept, talent change reminders, talent loadout manager, auto-repair/durability warnings, loot toast notifications, combat timer, custom layout frames, personal order alerts, AH filtering, custom cast bar, M+ dungeon timer, map coordinates, info widgets, damage meter, XP/rep bar, queue timer, warehousing/bank management, addon version checking, performance profiler, and mini-games. Published to CurseForge (project ID 1450486).
 
 ## Build & Release
 
@@ -13,6 +13,8 @@ No build step. Pure Lua loaded directly by the WoW client.
 - **Regression tests:** `tests/*.lua` are standalone Lua scripts with WoW API stubs. Run each from the repository root, e.g. `lua tests/event_bus_regressions.lua`. They need Lua 5.2+ or LuaJIT (`xpcall` with arguments). Many tests load a module with a hand-built `addon` table, so a module that starts using a new shared helper (e.g. `addon.Secret`) needs that helper added to its test.
 
 - **Release:** Push a git tag matching `v*` (e.g. `v0.15`) to trigger the GitHub Actions packager (`.github/workflows/release.yml`), which uses `BigWigsMods/packager@v2` to package and upload to CurseForge.
+- **Two TOCs per addon:** every addon folder has `<Name>.toc` (Retail) and `<Name>_Camelot.toc` (Forever). A new file shared by both clients goes in both; a Forever-only file goes only in the `_Camelot.toc` and also returns early unless `addon.Client.isForever`. Retail-only features are switched off on Forever through `compat/Client.lua` (`disabled`, `disabledWidgets`, `disabledQoL`). Forever-only config pages are registered with `RegisterConfigPanel` from the Forever-only module, so they never appear on Retail.
+- **Local only:** `tests/` and `docs/` are gitignored.
 - **Local testing:** Reload the WoW client (`/reload`). Use `/luit` or `/luithings` in-game to open the config window.
 
 ## Architecture
@@ -26,7 +28,7 @@ local addonName, addonTable = ...
 addonTable.ModuleName = {}
 ```
 
-The TOC file (`LunaUITweaks.toc`) defines load order. **Core.lua loads first** and on `ADDON_LOADED`:
+The TOC file (`LunaUITweaks.toc`, and `LunaUITweaks_Camelot.toc` on Forever) defines load order. **Core.lua loads first** and on `ADDON_LOADED`:
 1. Applies default settings to `UIThingsDB` (recursive merge preserving existing user values)
 2. Calls `Initialize()` on Minimap, Frames, TalentReminder, Widgets, QuestReminder, DamageMeter
 3. Registers slash commands (`/luit`, `/luithings`) and Addon Compartment function
@@ -94,6 +96,7 @@ Use Luna's font objects (`LunaFontNormalHuge` etc., see `utils/Style.lua`; same 
 ### Core Utilities
 
 - `addonTable.Core.SafeAfter(delay, func)` — pcall-wrapped `C_Timer.After`
+- `addonTable.Core.NewTicker(interval, fn)` — AnimationGroup-driven repeating timer (no Lua between ticks, host frames reused); same `:Cancel()` shape as `C_Timer.NewTicker`. Prefer it over throttled always-on `OnUpdate` handlers
 - `addonTable.Core.Log(module, msg, level)` — Colored chat logging. Levels: `DEBUG=0`, `INFO=1`, `WARN=2`, `ERROR=3`
 - `addonTable.Core.AbbreviateNumber(value)` — e.g. 1500000 → "1.5M"
 
@@ -105,7 +108,8 @@ Use Luna's font objects (`LunaFontNormalHuge` etc., see `utils/Style.lua`; same 
 | compat/Client.lua | `Client` | Retail vs Forever (Camelot) detection; `Supports`/`SupportsWidget`/`SupportsQoL` feature gates |
 | Core.lua | `Core` | Initialization, defaults, logging, timer utility, character registry, `LunaUITweaksAPI` |
 | EventBus.lua | `EventBus` | Single-frame centralized event dispatcher for all modules |
-| LayoutMode.lua | `LayoutMode` | Shared unlock/drag mode (`/lunalayout`). Built-in modules call `LayoutMode.RegisterModule(key, {setLocked, apply, combatLocked})` and `RegisterTarget` from their own files; companions use `LunaUITweaksAPI.RegisterLayoutParticipant` / `RegisterLayoutTarget` (signatures must stay stable — used by addons outside this repo). Clicking a handle selects it for the shared L/R/U/D nudge bar (1px, Shift 10px, hold to repeat; placed in the first on-screen corner); nudges save through the same path as drags. Companions with their own handles join via `LunaUITweaksAPI.SelectLayoutHandle(handle, nudge)` (ActionBars does) |
+| LayoutMode.lua | `LayoutMode` | Shared unlock/drag mode (`/lunalayout`). Built-in modules call `LayoutMode.RegisterModule(key, {setLocked, apply, combatLocked})` and `RegisterTarget` from their own files; companions use `LunaUITweaksAPI.RegisterLayoutParticipant` / `RegisterLayoutTarget` (signatures must stay stable — used by addons outside this repo). Clicking a handle selects it for the shared L/R/U/D nudge bar (1px, Shift 10px, hold to repeat; H/V centre it on the screen by its own centre; placed in the first on-screen corner); nudges save through the same path as drags. Companions with their own handles join via `LunaUITweaksAPI.SelectLayoutHandle(handle, nudge)` (ActionBars does) |
+| BlockedActions.lua | `BlockedActions` | Logs `ADDON_ACTION_BLOCKED`/`FORBIDDEN` against Luna or its companions (count, first/last, combat), one chat line per new one; `/luit blocked` lists, `/luit blocked clear` (`UIThingsDB.blockedActions`, newest 50) |
 | Profiler.lua | `Profiler` | Performance profiling and CPU usage tracking (`/luit perf`) |
 | Loaders.lua | `Config` (proxy) | Load-on-demand stubs for the Config and Games companions, game key-binding globals |
 | SharedHelpers.lua | `ConfigHelpers` | Runtime-safe helpers shared by feature modules and the config addon |
@@ -118,7 +122,8 @@ Use Luna's font objects (`LunaFontNormalHuge` etc., see `utils/Style.lua`; same 
 | MinimapCustom.lua | — | Custom minimap frame (shape, border, zone text, clock, button drawer) |
 | Vendor.lua | `Vendor` | Auto-repair, sell greys, durability and bag-space warnings |
 | VendorBulkBuy.lua | `VendorBulkBuy` | Quantity dialog for merchant items (Shift-click unstackables, Alt-click any); paced `BuyMerchantItem` with currency/stock/bag-space limits (`vendor.bulkBuy`) |
-| Loot.lua | `Loot` | Loot toast notifications with quality filtering and item level |
+| Loot.lua | `Loot` | Loot toast notifications with quality filtering and item level; auto greed/transmog (if Blizzard's bind-on-pickup `CONFIRM_LOOT_ROLL` popup doesn't appear for a Luna roll, Luna shows its own dialog, `LunaLootRollConfirm`) |
+| LootRollResponses.lua | `LootRollResponses` | Strip beside each `GroupLootFrameN` with who picked Need/Greed/Pass (party: names, raid: counts + hover). `C_LootHistory` (Retail and Forever; drop key is `lootListID` or `lootListKey`); fallback parses `LOOT_ROLL_*` loot chat via patterns built from the globals (`loot.rollResponses`) |
 | Combat.lua | `Combat` | Combat timer, consumable reminders, auto combat logging |
 | Misc.lua | `Misc` | Personal order alerts, AH filter, auto-invite, death/whisper/BoE alerts with TTS, tooltip tweaks |
 | Frames.lua | `Frames` | User-created colored rectangles for UI layout |
@@ -126,7 +131,7 @@ Use Luna's font objects (`LunaFontNormalHuge` etc., see `utils/Style.lua`; same 
 | TalentManager.lua | `TalentManager` | Talent loadout management and switching |
 | AddonComm.lua | `Comm` | Centralized addon communication message bus |
 | DamageMeter.lua | `DamageMeter` | Session damage/healing meter using C_DamageMeter API |
-| CastBar.lua | `CastBar` | Custom player and target cast bars replacing Blizzard's |
+| CastBar.lua | `CastBar` | Custom player and target cast bars replacing Blizzard's; player bar shades the spell queue window and world latency (`GetNetStats`) and has a GCD strip below it (GCD spell 61304, Forever 29515; skipped if secret), and channel tick marks (`CastBar.ChannelTicks`: per-game spell tables; Forever ranks match rank 1 by name) (`castBar.showQueueWindow`, `showLatency`, `showGCD`, `showTicks`) |
 | FocusCastBar.lua | `FocusCastBar` | Focus target cast bar |
 | AddonVersions.lua | `AddonVersions` | Group addon version checking and display |
 | Reagents.lua | `Reagents` | Cross-character reagent tracking with tooltip display |
@@ -136,10 +141,11 @@ Use Luna's font objects (`LunaFontNormalHuge` etc., see `utils/Style.lua`; same 
 | MplusTimer.lua | — | Mythic+ dungeon timer display |
 | CustomEncounterTimers.lua | `CustomEncounterTimers` | User-defined encounter timers (first/interval, countdown, expiry sound) |
 | EncounterBars.lua | `EncounterBars` | Encounter timeline, pull and break timer bars |
+| FlightTimer.lua | `FlightTimer` | Flight path bar in Encounter Bars' timer group (`StartExternalTimer`): recorded time per route, else straight-line distance × a learned seconds-per-yard rate; resumes after /reload (`encounterBars.flights`, `flightTimes`, `flightRates`) |
 | Coordinates.lua | — | Map coordinates and waypoint list |
 | Warehousing.lua | — | Bank/warehouse item management |
 | QueueTimer.lua | `QueueTimer` | Queue wait timer display |
-| Destroy.lua | `Destroy` | Disenchant helper: lists unusable/low-ilvl bag gear while resting with one-click disenchant |
+| Destroy.lua | `Destroy` | Disenchant helper: lists unusable/low-ilvl bag gear while resting with one-click disenchant. Unusable = wrong armor type, shields, or weapon types the class can't use (`Destroy.IsUnusableGear`; Retail and Forever weapon tables) |
 | GearReview.lua | `GearReview` | Bag gear review against equipped item level (review hint, not an upgrade score) |
 | TankDebuffs.lua | `TankDebuffs` | Player and co-tank debuff displays via Blizzard's AuraContainer |
 | TankExternals.lua | `TankExternals` | Externals on you (Blizzard `EXTERNAL_DEFENSIVE` filter) and a group-cooldown spell list row, via AuraContainer; settings in `tankExternals`, page shared with Tank Debuffs |
@@ -150,6 +156,10 @@ Use Luna's font objects (`LunaFontNormalHuge` etc., see `utils/Style.lua`; same 
 | NameplateCastTarget.lua | `NameplateCastTarget` | Red outline on enemy nameplates while their cast targets you, via `UnitIsSpellTarget(unit, "player")` (secret-safe: `Set*FromBoolean`). Plates with Blizzard's selection art share one glow box with the quest outline (`NameplateQuestMarks.SetCastTarget`; red overrides the quest colour); others get a line outline; Retail and Forever (settings in `nameplateColors.castTarget`) |
 | CooldownManager.lua | `CooldownManager` | Repositions Blizzard Cooldown Manager viewer icons/bars into custom grids |
 | CompactGroupFinder.lua | `CompactGroupFinder` | Compact row layout for the Group Finder list |
+| SpellMacros.lua | `SpellMacros` | Retail and Forever (both TOCs, panel `SpellMacrosPanel.lua`): per-character macros named `L:<spell>` that Luna writes for spells picked from the spellbook. Forever only (`Macros.hasRanks`; hidden on Retail): rank slider (Max = no rank) and optional max rank in group instances. Both clients: targeting options (cursor, mouseover harm/help, focus, target of target, pet, self, dead, nochanneling), `/stopcasting`, cancel form, "keep my edits". Edits wait for combat to end (`UIThingsDB.spellMacros.characters[GUID].spells`) |
+| DungeonProgress.lua | `DungeonProgress` | **Forever only** (Camelot TOC): boss list for the current dungeon/raid, ticked off on kill, fastest kill per boss; names from the Encounter Journal, kills from `ENCOUNTER_END`/`BOSS_KILL` (`/lunabosses`, `UIThingsDB.dungeonProgress`) |
+| SpawnWatch.lua | `SpawnWatch` | **Forever only** (Camelot TOC): watch for a creature whose name starts with your text (nameplates, mouseover, target); first sighting plays a sound, flashes, and enables a secure `/tar` button you click; never targets by itself (`/spawnwatch`, `/sw`, `UIThingsDB.spawnWatch`) |
+| BarSaver.lua | `BarSaver` | **Forever only** (Camelot TOCs, panel `BarSaverPanel.lua`): last 5 action-bar snapshots per character and spec group (spells by ID, macros by name, items); auto-saves 5 s after changes, except after login/reload/spec switch, when it first checks for saved slots now empty and prompts to restore (never restores by itself). Restore fills empty slots or ("Restore all") matches the snapshot; out of combat only (`UIThingsDB.barSaver`) |
 | qualityOfLife/QualityOfLife.lua | `QualityOfLife` | QoL framework: settings, `Enabled()`, submodule registry |
 | qualityOfLife/Cursor.lua | `QualityOfLife.Cursor` | Cursor ring |
 | qualityOfLife/AutoOpen.lua | `QualityOfLife.AutoOpen` | Auto-open containers in bags (`/luitautoopen` diagnostics) |
@@ -172,7 +182,7 @@ Use Luna's font objects (`LunaFontNormalHuge` etc., see `utils/Style.lua`; same 
 | games/BarrelsModel.lua | `BarrelsModel` | Board/round logic for Barrels |
 | games/*.lua | — | Individual games (Snek, Bombs, Gems, Cards, Tiles, Boxes, Slide, Lights, Blocks, Barrels) |
 | **LunaUITweaks_Bags** | | |
-| Bags.lua, Model.lua, Views.lua | — | Categorized combined bags and banks (`/luitbags`) |
+| Bags.lua, Model.lua, Views.lua | — | Categorized combined bags and banks (`/luitbags`). Free Space has one tile per kind of bag (`Bags.FreeKind`: regular / reagent / special) with its own count. Opens in combat: a secure state snippet binds the bag keys to `LunaUITweaks_BagsSecureToggle` from combat start to end; `Bags.Prime` lays the hidden window out at `PLAYER_REGEN_DISABLED`; in combat `Render` only refreshes buttons in place |
 | NewItems.lua, Deposit.lua, Config.lua | — | Session new-item tracking, Warband deposit, config panel |
 | Marks.lua | — | Favorites / Vendor sections: per-character, per-exact-item (GUID) marks set by dropping on a section's "+" tile (Alt+right-click removes); Vendor items sold with greys via `LunaUITweaksAPI.BagsSellVendorItems` (called from Vendor.lua) |
 | **LunaUITweaks_ActionBars** | | |
@@ -219,7 +229,7 @@ Legacy prefix `"LunaVer"` (addon version checks) is still supported for older cl
 LunaUITweaksAPI.RegisterConfigPanel(key, name, icon, setupFunc)
 -- setupFunc signature: function(panel, navBtn, configWindow)
 
--- Shared UI helpers (available after Helpers.lua loads):
+-- Shared UI helpers (available after SharedHelpers.lua loads):
 LunaUITweaksAPI.Helpers  -- same as addonTable.ConfigHelpers
 ```
 
@@ -238,6 +248,10 @@ Current tab order: 1=QuestReminder, 2=QuestAuto, 3=XpBar, 4=Combat, 5=CastBar, 7
 - No external library dependencies — everything self-contained
 - `UNIT_SPELLCAST_INTERRUPTED` `interruptedBy` GUID is a secret value during combat — cannot be read by addons
 - C_DamageMeter live combat fields (`sourceGUID`, `name`, `totalAmount`, `amountPerSecond`, `maxAmount`) are all secret — never copy to your own table
+- **Line endings are mixed** (some files CRLF, some LF, some both). Keep each file's existing endings when editing; don't normalise whole files.
+- **No StaticPopups from runtime code.** Showing a StaticPopup from addon code taints Blizzard's shared popup list, which can break later secure popups. Use a small `BasicFrameTemplateWithInset` dialog instead (see `DamageMeter.lua` reset prompt, `Loot.lua` `LunaLootRollConfirm`, `BarSaver.lua` prompt). Some older config pages still use StaticPopup for confirmations.
+- **Combat lockdown:** protected work (macros, action slots, secure attributes, showing/hiding protected frames) happens out of combat; queue it and run it on `PLAYER_REGEN_ENABLED`. To show or hide protected frames in combat, use a `SecureHandlerStateTemplate` frame with `RegisterStateDriver(f, "combat", "[combat] combat; peace")`. `SetFrameRef` and `SetAttribute` only work out of combat. Only pass a frame to `SetFrameRef` once it is protected: a frame becomes protected when it gets its first secure child, and a reference to an unprotected frame gives "Invalid frame handle".
+- **Taint reports:** `BlockedActions.lua` records `ADDON_ACTION_BLOCKED`/`FORBIDDEN` against Luna; check `/luit blocked` after taint-sensitive changes.
 
 **Frame positioning migration status:**
 

@@ -167,12 +167,13 @@ function Bars.Apply(reason)
                 local columns = math.min(s.columns, #state.buttons)
                 local anchor = state.anchor
                 local uiScale = UIParent:GetEffectiveScale()
-                anchor:SetScale(uiScale)
+                -- Runs every second out of combat ("watch"): only write what drifted.
+                if math.abs(anchor:GetScale() - uiScale) > .0001 then anchor:SetScale(uiScale) end
                 Anchor(anchor, "CENTER", UIParent, "CENTER", s.x, s.y)
-                anchor:SetSize(width, height)
-                anchor:Show()
+                if math.abs(anchor:GetWidth() - width) > .01 or math.abs(anchor:GetHeight() - height) > .01 then anchor:SetSize(width, height) end
+                if not anchor:IsShown() then anchor:Show() end
                 for i, button in ipairs(state.buttons) do
-                    button:SetIgnoreParentScale(true)
+                    if not button:IsIgnoringParentScale() then button:SetIgnoreParentScale(true) end
                     local dimension = state.kind == "group" and button:GetHeight() or button:GetWidth()
                     local scale = s.size * uiScale / dimension
                     if button:GetScale() ~= scale then

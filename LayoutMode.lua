@@ -60,7 +60,7 @@ local function SaveTarget(handle)
     end
 end
 
--- Nudge controls: one shared L/R/U/D bar shown beside the selected handle.
+-- Nudge controls: one shared L/R/U/D (+ H/V centre) bar shown beside the selected handle.
 -- Any handle can be selected with its own nudge(dx, dy) function (screen
 -- pixels), so companions with their own handles (action bars) share the bar.
 local selected, selectedNudge, nudgeBar
@@ -118,6 +118,34 @@ local function Nudge(dx, dy)
     xpcall(selectedNudge, geterrorhandler(), handle, dx, dy)
     PlaceNudgeBar()
 end
+-- H / V: centre the selected item on the screen by its own centre, through
+-- the same nudge (and save) path as the arrows. Handles share UIParent's
+-- coordinates.
+local function Center(horizontal)
+    if not Layout.active or InCombatLockdown() then return end
+    local handle = selected
+    if not handle or not handle:IsShown() or handle.dragging then return end
+    local x, y = handle:GetCenter()
+    if not (x and y) then return end
+    local dx = horizontal and (UIParent:GetWidth() / 2 - x) or 0
+    local dy = horizontal and 0 or (UIParent:GetHeight() / 2 - y)
+    if math.abs(dx) < .01 and math.abs(dy) < .01 then return end
+    xpcall(selectedNudge, geterrorhandler(), handle, dx, dy)
+    PlaceNudgeBar()
+end
+local function CenterButton(label, horizontal)
+    local button = LunaUITweaksAPI.Style.Button(CreateFrame("Button", nil, nudgeBar, "UIPanelButtonTemplate"))
+    button:SetSize(22, 20)
+    button:SetText(label)
+    button:SetScript("OnClick", function() Center(horizontal) end)
+    button:SetScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_TOP")
+        GameTooltip:SetText(horizontal and "Centre horizontally on screen" or "Centre vertically on screen")
+        GameTooltip:Show()
+    end)
+    button:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    return button
+end
 local function NudgeButton(label, dx, dy)
     local button = LunaUITweaksAPI.Style.Button(CreateFrame("Button", nil, nudgeBar, "UIPanelButtonTemplate"))
     button:SetSize(22, 20)
@@ -150,7 +178,7 @@ end
 local function EnsureNudgeBar()
     if nudgeBar then return end
     nudgeBar = CreateFrame("Frame", nil, UIParent, "BackdropTemplate")
-    nudgeBar:SetSize(100, 24)
+    nudgeBar:SetSize(152, 24)
     nudgeBar:SetFrameStrata("TOOLTIP")
     nudgeBar:SetFrameLevel(150)
     nudgeBar:SetBackdrop({bgFile = "Interface\\Buttons\\WHITE8X8", edgeFile = "Interface\\Buttons\\WHITE8X8", edgeSize = 1})
@@ -162,6 +190,11 @@ local function EnsureNudgeBar()
         local button = NudgeButton(spec[1], spec[2], spec[3])
         if previous then button:SetPoint("LEFT", previous, "RIGHT", 2, 0)
         else button:SetPoint("LEFT", nudgeBar, "LEFT", 2, 0) end
+        previous = button
+    end
+    for i, spec in ipairs({{"H", true}, {"V", false}}) do
+        local button = CenterButton(spec[1], spec[2])
+        button:SetPoint("LEFT", previous, "RIGHT", i == 1 and 6 or 2, 0)
         previous = button
     end
     nudgeBar:Hide()

@@ -162,7 +162,7 @@ end
 
 local function StartWidgetTicker()
     if widgetTicker then return end
-    widgetTicker = C_Timer.NewTicker(updateInterval, function()
+    widgetTicker = addonTable.Core.NewTicker(updateInterval, function()
         Widgets.UpdateContent()
     end)
 end
@@ -488,10 +488,43 @@ local function EvaluateCondition(condition)
     return true
 end
 
+-- Widgets with secure buttons (Hearthstone, Teleports, Keystone…) cannot be
+-- shown or hidden by addon code in combat. For those with a combat/no-combat
+-- condition, the game flips them itself through a secure state snippet; the
+-- list is rebuilt out of combat (frame refs and attributes are locked in combat).
+local combatDriver = CreateFrame("Frame", nil, UIParent, "SecureHandlerStateTemplate")
+combatDriver:SetAttribute("_onstate-combat", [[
+    local inCombat = newstate == "combat"
+    for i = 1, self:GetAttribute("count") or 0 do
+        local widget = self:GetFrameRef("widget" .. i)
+        if widget then
+            if (self:GetAttribute("mode" .. i) == "combat") == inCombat then widget:Show() else widget:Hide() end
+        end
+    end
+]])
+RegisterStateDriver(combatDriver, "combat", "[combat] combat; peace")
+
+local function SyncCombatDriver(db)
+    if InCombatLockdown() then return end
+    local count = 0
+    if db and db.enabled and not addonTable.LayoutMode.IsActive() then
+        for key, frame in pairs(frames) do
+            local condition = db[key] and db[key].enabled and db[key].condition
+            if (condition == "combat" or condition == "nocombat") and frame:IsProtected() then
+                count = count + 1
+                combatDriver:SetFrameRef("widget" .. count, frame)
+                combatDriver:SetAttribute("mode" .. count, condition)
+            end
+        end
+    end
+    combatDriver:SetAttribute("count", count)
+end
+
 -- Show/hide each enabled widget frame based on its saved condition.
 -- Does NOT change the enabled flag — only the frame visibility.
 function Widgets.UpdateConditions()
     local db = UIThingsDB.widgets
+    SyncCombatDriver(db)
     if not db or not db.enabled then return end
 
     for key, frame in pairs(frames) do

@@ -46,21 +46,23 @@ table.insert(Widgets.moduleInits, function()
         self.text:SetFormattedText("Speed: %.0f%%", percent)
     end
 
-    -- Refresh at 0.5s; the shared widget ticker only handles its layout.
-    local elapsed = 0
+    -- Refresh at 0.5s while shown; the shared widget ticker only handles its layout.
+    -- An animation ticker, so no Lua runs every frame between refreshes.
     speedFrame.usesOwnTicker = true
-    local function OnSpeedUpdate(self, delta)
-        elapsed = elapsed + delta
-        if elapsed >= 0.5 then
-            elapsed = 0
-            if UIThingsDB.widgets.speed.enabled and self:IsShown() then
-                RefreshSpeed(self)
-            end
+    local speedTicker
+    local function OnSpeedTick()
+        if UIThingsDB.widgets.speed.enabled and speedFrame:IsShown() then
+            RefreshSpeed(speedFrame)
         end
     end
-    speedFrame:HookScript("OnShow", function(self) self:SetScript("OnUpdate", OnSpeedUpdate) end)
-    speedFrame:HookScript("OnDragStop", function(self) self:SetScript("OnUpdate", OnSpeedUpdate) end)
-    speedFrame:SetScript("OnUpdate", OnSpeedUpdate)
+    local function StartSpeedTicker()
+        if not speedTicker then speedTicker = addonTable.Core.NewTicker(0.5, OnSpeedTick) end
+    end
+    speedFrame:HookScript("OnShow", StartSpeedTicker)
+    speedFrame:HookScript("OnHide", function()
+        if speedTicker then speedTicker:Cancel(); speedTicker = nil end
+    end)
+    if speedFrame:IsShown() then StartSpeedTicker() end
 
     speedFrame.UpdateContent = function(self)
         RefreshSpeed(self)

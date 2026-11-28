@@ -44,9 +44,24 @@ function Theme.Navigation(button)
     end
 end
 
+-- Hidden, unstyled children (other pages, closed lists) are styled when they are
+-- first shown, so opening the window never styles every page in one script run
+-- (Forever's "script ran too long" limit).
+local deferred = setmetatable({}, { __mode = "k" })
+local function SkinChildren(root)
+    for _, child in ipairs({root:GetChildren()}) do
+        if styled[child] or child:IsShown() then
+            Theme.SkinTree(child)
+        elseif not deferred[child] then
+            deferred[child] = true
+            child:HookScript("OnShow", Theme.SkinTree)
+        end
+    end
+end
+
 function Theme.SkinTree(root)
     if styled[root] then
-        for _, child in ipairs({root:GetChildren()}) do Theme.SkinTree(child) end
+        SkinChildren(root)
         return
     end
     styled[root] = true
@@ -92,13 +107,9 @@ function Theme.SkinTree(root)
             end
         end
     end
-    for _, child in ipairs({root:GetChildren()}) do Theme.SkinTree(child) end
+    SkinChildren(root)
     -- Revisit descendants when panels build additional controls on demand.
-    root:HookScript("OnShow", function(self)
-        for _, child in ipairs({self:GetChildren()}) do
-            Theme.SkinTree(child)
-        end
-    end)
+    root:HookScript("OnShow", SkinChildren)
 end
 
 function Theme.Window(window)

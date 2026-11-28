@@ -195,6 +195,24 @@ function addonTable.ConfigSetup.Loot(panel, tab, configWindow)
         UIThingsDB.loot.fasterLoot = self:GetChecked()
     end)
 
+    -- Group choices beside each loot roll window
+    local rollResponsesBtn = CreateFrame("CheckButton", "UIThingsLootRollResponsesCheck", child,
+        "ChatConfigCheckButtonTemplate")
+    rollResponsesBtn:SetPoint("TOPLEFT", 300, -405)
+    _G[rollResponsesBtn:GetName() .. "Text"]:SetText("Show group rolls beside roll windows")
+    rollResponsesBtn:SetChecked(UIThingsDB.loot.rollResponses ~= false)
+    rollResponsesBtn:SetScript("OnClick", function(self)
+        UIThingsDB.loot.rollResponses = not not self:GetChecked()
+        if addonTable.LootRollResponses then addonTable.LootRollResponses.UpdateAll() end
+    end)
+    rollResponsesBtn:SetScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+        GameTooltip:AddLine("Group rolls", 1, 1, 1)
+        GameTooltip:AddLine("Shows who picked Need, Greed or Pass on a strip beside each roll window. Party: names; raid: counts, names on hover.", nil, nil, nil, true)
+        GameTooltip:Show()
+    end)
+    rollResponsesBtn:SetScript("OnLeave", GameTooltip_Hide)
+
     -- Faster Loot Delay Slider
     local delaySlider = CreateFrame("Slider", "UIThingsLootDelaySlider", child, "OptionsSliderTemplate")
     delaySlider:SetPoint("TOPLEFT", 20, -455)
@@ -393,7 +411,10 @@ function addonTable.ConfigSetup.Loot(panel, tab, configWindow)
         check:SetPoint("TOPLEFT", 20, -865 - (i - 1) * 30)
         _G[check:GetName() .. "Text"]:SetText(label)
         check:SetChecked(UIThingsDB.loot[key] ~= false)
-        check:SetScript("OnClick", function(self) UIThingsDB.loot[key] = self:GetChecked() end)
+        check:SetScript("OnClick", function(self)
+            UIThingsDB.loot[key] = self:GetChecked()
+            if addonTable.Loot and addonTable.Loot.RefreshBonusOverlays then addonTable.Loot.RefreshBonusOverlays() end
+        end)
     end
     local bonusHelp = child:CreateFontString(nil, "OVERLAY", "LunaFontHighlightSmall")
     bonusHelp:SetPoint("TOPLEFT", 45, -930)

@@ -1040,29 +1040,6 @@ local function CreateMainFrame()
         end
     end)
 
-    -- Periodic refresh (0.75s) to keep live numbers up to date
-    local updateTimer = 0
-    mainFrame:SetScript("OnUpdate", function(_, elapsed)
-        if not InCombatLockdown() then
-            updateTimer = 0
-            -- Flush an update that arrived after the last in-combat render.
-            if combatRenderPending then
-                combatRenderPending = false
-                if UIThingsDB.damageMeter and UIThingsDB.damageMeter.enabled then RenderAllPanes() end
-            end
-            return
-        end
-        updateTimer = updateTimer + elapsed
-        if updateTimer < 0.75 then return end
-        updateTimer = 0
-        if not (UIThingsDB.damageMeter and UIThingsDB.damageMeter.enabled) then return end
-        combatRenderPending = false
-        local n = UIThingsDB.damageMeter.numMeters or 1
-        for i = 1, n do
-            RenderPane(i)
-        end
-    end)
-
     BuildPane(1, mainFrame)
     BuildPane(2, mainFrame)
 end
@@ -1072,6 +1049,22 @@ end
 -- ============================================================
 
 local RegisterEvents, UnregisterEvents  -- forward declarations (defined in Events section below)
+
+-- Live numbers refresh every 0.75 s in combat only (combat start to end); out
+-- of combat the session events render directly, so nothing runs per frame.
+local combatTicker
+local function StopCombatRender()
+    if combatTicker then combatTicker:Cancel(); combatTicker = nil end
+end
+local function StartCombatRender()
+    if combatTicker then return end
+    combatTicker = addonTable.Core.NewTicker(0.75, function()
+        if not (UIThingsDB.damageMeter and UIThingsDB.damageMeter.enabled) then StopCombatRender(); return end
+        if not (mainFrame and mainFrame:IsShown()) then return end
+        combatRenderPending = false
+        for i = 1, UIThingsDB.damageMeter.numMeters or 1 do RenderPane(i) end
+    end)
+end
 
 function addonTable.DamageMeter.Initialize()
     if not UIThingsDB.damageMeter.enabled then
@@ -1087,6 +1080,7 @@ function addonTable.DamageMeter.Initialize()
     mainFrame:EnableMouse(not UIThingsDB.damageMeter.locked)
     mainFrame:Show()
     RenderAllPanes()
+    if InCombatLockdown() then StartCombatRender() end -- a /reload in combat
 end
 
 function addonTable.DamageMeter.UpdateSettings()
@@ -1251,6 +1245,9 @@ end
 
 local handlers = {
     PLAYER_REGEN_ENABLED = function()
+        StopCombatRender()
+        -- Flush an update that arrived after the last in-combat render.
+        combatRenderPending = false
         OnSessionUpdated()
         ShowPendingResetPrompt()
     end,
@@ -1263,6 +1260,7 @@ local handlers = {
                 end
             end
         end
+        StartCombatRender()
         OnSessionUpdated()
     end,
     DAMAGE_METER_COMBAT_SESSION_UPDATED = OnSessionUpdated,
@@ -1281,6 +1279,7 @@ end
 UnregisterEvents = function()
     pendingResetInstance = nil
     HideResetPrompt()
+    StopCombatRender()
     if not eventsRegistered then return end
     eventsRegistered = false
     for event, handler in pairs(handlers) do EventBus.Unregister(event, handler) end

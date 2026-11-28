@@ -37,10 +37,24 @@ local WHO = { "self", "solo", "group", "tanks" }
 
 local frame = CreateFrame("Frame", nil, UIParent)
 frame:SetSize(240, ROW_H)
-frame:SetFrameStrata("HIGH")
+frame:SetFrameStrata("MEDIUM")
 frame:SetMovable(true)
 frame:EnableMouse(false)
 frame:Hide()
+-- The rows are secure cast buttons: fading the list in combat would leave them
+-- clickable, invisible. The game hides it when combat starts (a secure state
+-- snippet may Hide a protected frame then); Refresh shows it again afterwards.
+-- The list only becomes protected with its first secure row, so the snippet
+-- gets its reference then (Row, always out of combat): a handle to the
+-- unprotected list is invalid ("Invalid frame handle").
+local combatHider = CreateFrame("Frame", nil, UIParent, "SecureHandlerStateTemplate")
+combatHider:SetAttribute("_onstate-combat", [[
+    if newstate == "combat" then
+        local list = self:GetFrameRef("list")
+        if list then list:Hide() end
+    end
+]])
+RegisterStateDriver(combatHider, "combat", "[combat] combat; peace")
 local rows = {}
 -- Buffs just cast from the list, so they drop off at once instead of waiting
 -- for the next poll (which let a quick second click cast them again).
@@ -331,6 +345,7 @@ end
 local function Row(i)
     if rows[i] then return rows[i] end
     local row = CreateFrame("Button", nil, frame, "SecureActionButtonTemplate")
+    if i == 1 then combatHider:SetFrameRef("list", frame) end
     row:RegisterForClicks("AnyUp", "AnyDown")
     row:SetHighlightTexture("Interface\\QuestFrame\\UI-QuestTitleHighlight", "ADD")
     row:SetSize(240, ROW_H)

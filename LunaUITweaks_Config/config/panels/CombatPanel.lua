@@ -216,6 +216,29 @@ function addonTable.ConfigSetup.Combat(panel, tab, configWindow)
         end
     end)
 
+    -- Forever has no instance difficulties: one switch for dungeons, one for raids.
+    if addonTable.Client and addonTable.Client.isForever then
+        for _, check in ipairs({clDNormalCheck, clDHeroicCheck, clDMythicCheck, clDMPlusCheck,
+            clRLFRCheck, clRNormalCheck, clRHeroicCheck, clRMythicCheck}) do
+            check:Hide()
+        end
+        local function ForeverLogCheck(name, key, y)
+            local check = CreateFrame("CheckButton", name, child, "ChatConfigCheckButtonTemplate")
+            check:SetPoint("TOPLEFT", 100, y)
+            check:SetHitRectInsets(0, -60, 0, 0)
+            _G[name .. "Text"]:SetText("Log combat")
+            check:SetChecked(UIThingsDB.combat.combatLog[key])
+            check:SetScript("OnClick", function(self)
+                UIThingsDB.combat.combatLog[key] = not not self:GetChecked()
+                if addonTable.Combat and addonTable.Combat.CheckCombatLogging then
+                    addonTable.Combat.CheckCombatLogging()
+                end
+            end)
+        end
+        ForeverLogCheck("UIThingsCLDungeonsCheck", "dungeons", -330)
+        ForeverLogCheck("UIThingsCLRaidsCheck", "raids", -360)
+    end
+
     -- Combat Reminders Section
     Helpers.CreateSectionHeader(child, "Combat Reminders", -405)
 

@@ -691,10 +691,12 @@ end
 -- Retail only rolls when Need is unavailable, so this mode is for other clients.
 local GREED_UNEQUIPPABLE_SUPPORTED = WOW_PROJECT_ID ~= WOW_PROJECT_MAINLINE
 
--- TEMP DEBUG: /greeddebug toggles a printout for each roll
-SLASH_LUNAGREEDDEBUG1 = "/greeddebug"
+-- /luit debug loot toggles a printout for each roll (bind-confirm diagnostics).
 local greedDebug = false
-SlashCmdList["LUNAGREEDDEBUG"] = function() greedDebug = not greedDebug; print("greeddebug", greedDebug) end
+function Loot.ToggleDebug()
+    greedDebug = not greedDebug
+    print("Luna loot debug: " .. tostring(greedDebug))
+end
 local function GreedDebugDump(rollID)
     local link = GetLootRollItemLink(rollID)
     local instant = (C_Item and C_Item.GetItemInfoInstant) or _G.GetItemInfoInstant
@@ -705,6 +707,73 @@ local function GreedDebugDump(rollID)
     print("greeddebug: rollinfo", GetLootRollItemInfo(rollID))
 end
 
+-- Rolls Luna made. Greed/transmog on a bind-on-pickup item needs a
+-- confirmation: the game sends CONFIRM_LOOT_ROLL and Blizzard shows its popup.
+-- If that popup doesn't appear for a roll Luna made, Luna shows its own (not a
+-- StaticPopup: addon-shown StaticPopups taint the shared popup list), so the
+-- roll is never left waiting unseen.
+local autoRolled, confirmQueue, confirmDialog = {}, {}, nil
+local function AutoRoll(rollID, rollType)
+    autoRolled[rollID] = true
+    RollOnLoot(rollID, rollType)
+end
+local ROLL_NAMES = {[1] = "Need", [2] = "Greed", [3] = "Disenchant", [4] = "Transmog"}
+local ShowNextConfirm
+local function ConfirmDialog()
+    if confirmDialog then return confirmDialog end
+    local f = CreateFrame("Frame", "LunaLootRollConfirm", UIParent, "BasicFrameTemplateWithInset")
+    f:SetSize(340, 140); f:SetFrameStrata("DIALOG"); f:SetToplevel(true)
+    f:SetPoint("TOP", 0, -135); f:EnableMouse(true); f:Hide()
+    local title = f:CreateFontString(nil, "OVERLAY", "LunaFontHighlight")
+    title:SetPoint("TOP", 0, -5); title:SetText("Luna Auto Greed")
+    f.text = f:CreateFontString(nil, "OVERLAY", "LunaFontHighlight")
+    f.text:SetPoint("TOPLEFT", 16, -34); f.text:SetPoint("TOPRIGHT", -16, -34)
+    local yes = LunaUITweaksAPI.Style.Button(CreateFrame("Button", nil, f, "UIPanelButtonTemplate"))
+    yes:SetSize(90, 24); yes:SetPoint("BOTTOMRIGHT", f, "BOTTOM", -6, 14); yes:SetText(OKAY or "Okay")
+    local no = LunaUITweaksAPI.Style.Button(CreateFrame("Button", nil, f, "UIPanelButtonTemplate"))
+    no:SetSize(90, 24); no:SetPoint("BOTTOMLEFT", f, "BOTTOM", 6, 14); no:SetText(CANCEL or "Cancel")
+    yes:SetScript("OnClick", function()
+        local rollID, rollType = f.rollID, f.rollType
+        f:Hide()
+        if rollID then pcall(ConfirmLootRoll, rollID, rollType) end
+    end)
+    no:SetScript("OnClick", function() f:Hide() end)
+    f:SetScript("OnHide", function(self)
+        self.rollID = nil
+        ShowNextConfirm()
+    end)
+    confirmDialog = f
+    return f
+end
+ShowNextConfirm = function()
+    if confirmDialog and confirmDialog:IsShown() then return end
+    local nextRoll = table.remove(confirmQueue, 1)
+    if not nextRoll then return end
+    local f = ConfirmDialog()
+    local link = GetLootRollItemLink(nextRoll.rollID)
+    f.rollID, f.rollType = nextRoll.rollID, nextRoll.rollType
+    f.text:SetText(string.format("%s on %s will bind it to you.", ROLL_NAMES[nextRoll.rollType] or "Rolling", link or "this item"))
+    f:Show()
+end
+local function OnConfirmLootRoll(_, rollID, rollType)
+    if greedDebug then print("greeddebug: confirm", tostring(rollID), tostring(rollType), "luna roll", tostring(autoRolled[rollID])) end
+    if not autoRolled[rollID] then return end
+    -- Give Blizzard's popup a moment; only step in when it isn't shown.
+    C_Timer.After(0.3, function()
+        if not autoRolled[rollID] then return end
+        if StaticPopup_Visible and StaticPopup_Visible("CONFIRM_LOOT_ROLL") then return end
+        confirmQueue[#confirmQueue + 1] = {rollID = rollID, rollType = rollType}
+        ShowNextConfirm()
+    end)
+end
+local function OnCancelLootRoll(_, rollID)
+    autoRolled[rollID] = nil
+    for i = #confirmQueue, 1, -1 do
+        if confirmQueue[i].rollID == rollID then table.remove(confirmQueue, i) end
+    end
+    if confirmDialog and confirmDialog:IsShown() and confirmDialog.rollID == rollID then confirmDialog:Hide() end
+end
+
 local function OnStartLootRoll(event, rollID)
     if greedDebug then GreedDebugDump(rollID) end
     local loot = UIThingsDB.loot
@@ -712,7 +781,7 @@ local function OnStartLootRoll(event, rollID)
         and IsUnequippableForPlayer(GetLootRollItemLink(rollID)) then
         -- Gear the player can never use: greed it, even when Need is offered.
         local _, _, _, _, _, _, canGreed, _, _, _, _, _, canTransmog = GetLootRollItemInfo(rollID)
-        if canTransmog then RollOnLoot(rollID, 4) elseif canGreed then RollOnLoot(rollID, 2) end
+        if canTransmog then AutoRoll(rollID, 4) elseif canGreed then AutoRoll(rollID, 2) end
         return
     end
     -- Without the old option, everything else stays manual.
@@ -721,9 +790,9 @@ local function OnStartLootRoll(event, rollID)
     if canNeed then return end -- player can need -- let them decide
     -- Blizzard shows Transmog instead of Greed when it is available.
     if canTransmog then
-        RollOnLoot(rollID, 4) -- transmog
+        AutoRoll(rollID, 4) -- transmog
     elseif canGreed then
-        RollOnLoot(rollID, 2) -- greed
+        AutoRoll(rollID, 2) -- greed
     end
     -- No eligible choice: leave the roll untouched.
 end
@@ -745,8 +814,12 @@ function Loot.ApplyEvents()
         if UIThingsDB.loot.autoGreed
             or (GREED_UNEQUIPPABLE_SUPPORTED and UIThingsDB.loot.autoGreedUnequippable) then
             EventBus.Register("START_LOOT_ROLL", OnStartLootRoll, "Loot")
+            EventBus.Register("CONFIRM_LOOT_ROLL", OnConfirmLootRoll, "Loot")
+            EventBus.Register("CANCEL_LOOT_ROLL", OnCancelLootRoll, "Loot")
         else
             EventBus.Unregister("START_LOOT_ROLL", OnStartLootRoll)
+            EventBus.Unregister("CONFIRM_LOOT_ROLL", OnConfirmLootRoll)
+            EventBus.Unregister("CANCEL_LOOT_ROLL", OnCancelLootRoll)
         end
 
         if UIThingsDB.loot.showCurrency then
@@ -770,6 +843,8 @@ function Loot.ApplyEvents()
         EventBus.Unregister("CURRENCY_DISPLAY_UPDATE", OnCurrencyDisplayUpdate)
         EventBus.Unregister("PLAYER_MONEY", OnPlayerMoney)
         EventBus.Unregister("START_LOOT_ROLL", OnStartLootRoll)
+        EventBus.Unregister("CONFIRM_LOOT_ROLL", OnConfirmLootRoll)
+        EventBus.Unregister("CANCEL_LOOT_ROLL", OnCancelLootRoll)
     end
 end
 
@@ -855,13 +930,14 @@ end
 
 EventBus.Register("PLAYER_LOGIN", OnPlayerLogin, "Loot")
 
--- Bonus-roll prompts are independent of custom loot toasts. Only intercept the
--- two known action buttons; other children may belong to unrelated addons.
-local BONUS_ROLL_CONFIRM = "LUNA_LOOT_BONUS_ROLL_CONFIRM"
-local BONUS_PASS_CONFIRM = "LUNA_LOOT_BONUS_PASS_CONFIRM"
+-- Bonus-roll prompts are independent of custom loot toasts. Blizzard's Roll and
+-- Pass buttons are never modified: an addon-owned overlay button sits on top of
+-- each one (shown only while its confirm option is on) and asks in a Luna dialog
+-- (not a StaticPopup: addon-shown StaticPopups taint the shared popup list).
 local bonusGeneration = 0
-local bonusHookedButtons = setmetatable({}, { __mode = "k" })
+local bonusOverlays = setmetatable({}, { __mode = "k" }) -- Blizzard button -> overlay
 local bonusHookedFrames = setmetatable({}, { __mode = "k" })
+local bonusDialog
 
 local function LootSpecText()
     local specID = GetLootSpecialization and GetLootSpecialization()
@@ -879,49 +955,81 @@ end
 
 local function InvalidateBonusPrompt()
     bonusGeneration = bonusGeneration + 1
-    StaticPopup_Hide(BONUS_ROLL_CONFIRM)
-    StaticPopup_Hide(BONUS_PASS_CONFIRM)
+    if bonusDialog and bonusDialog:IsShown() then bonusDialog:Hide() end
 end
 
-local function AcceptBonusAction(_, data)
-    if not data or data.generation ~= bonusGeneration then return end
-    if not data.frame:IsShown() or not data.button:IsShown() or not data.button:IsEnabled() then return end
-    -- Consume the pending action before invoking Blizzard's handler.
-    InvalidateBonusPrompt()
-    data.original(data.button, data.mouseButton, data.down)
+local function BonusDialog()
+    if bonusDialog then return bonusDialog end
+    local f = CreateFrame("Frame", "LunaLootBonusRollConfirm", UIParent, "BasicFrameTemplateWithInset")
+    f:SetSize(340, 140); f:SetFrameStrata("DIALOG"); f:SetToplevel(true)
+    f:SetPoint("TOP", 0, -135); f:EnableMouse(true); f:Hide()
+    local title = f:CreateFontString(nil, "OVERLAY", "LunaFontHighlight")
+    title:SetPoint("TOP", 0, -5); title:SetText("Luna Bonus Roll")
+    f.text = f:CreateFontString(nil, "OVERLAY", "LunaFontHighlight")
+    f.text:SetPoint("TOPLEFT", 16, -34); f.text:SetPoint("TOPRIGHT", -16, -34)
+    local yes = LunaUITweaksAPI.Style.Button(CreateFrame("Button", nil, f, "UIPanelButtonTemplate"))
+    yes:SetSize(90, 24); yes:SetPoint("BOTTOMRIGHT", f, "BOTTOM", -6, 14); yes:SetText("Confirm")
+    local no = LunaUITweaksAPI.Style.Button(CreateFrame("Button", nil, f, "UIPanelButtonTemplate"))
+    no:SetSize(90, 24); no:SetPoint("BOTTOMLEFT", f, "BOTTOM", 6, 14); no:SetText(CANCEL or "Cancel")
+    yes:SetScript("OnClick", function()
+        local data = f.data
+        f:Hide()
+        if not data or data.generation ~= bonusGeneration then return end
+        if not data.frame:IsShown() or not data.button:IsShown() or not data.button:IsEnabled() then return end
+        -- Consume the pending action, then press Blizzard's own button.
+        InvalidateBonusPrompt()
+        data.button:Click()
+    end)
+    no:SetScript("OnClick", function() f:Hide() end)
+    f:SetScript("OnHide", function(self) self.data = nil end)
+    tinsert(UISpecialFrames, "LunaLootBonusRollConfirm")
+    bonusDialog = f
+    return f
 end
 
-StaticPopupDialogs[BONUS_ROLL_CONFIRM] = {
-    text = "Are you sure you want to use a bonus roll?\n\nLoot spec: |cffffd100%s|r",
-    button1 = "Confirm", button2 = "Cancel",
-    OnAccept = AcceptBonusAction, timeout = 0, whileDead = false,
-    hideOnEscape = true, preferredIndex = 3,
-}
-StaticPopupDialogs[BONUS_PASS_CONFIRM] = {
-    text = "Are you sure you want to pass on this bonus roll?",
-    button1 = "Confirm", button2 = "Cancel",
-    OnAccept = AcceptBonusAction, timeout = 0, whileDead = false,
-    hideOnEscape = true, preferredIndex = 3,
-}
+local function BonusSettingKey(overlay)
+    return overlay.isRoll and "confirmBonusRoll" or "confirmBonusPass"
+end
+
+local function RefreshBonusOverlays()
+    local settings = UIThingsDB and UIThingsDB.loot
+    for _, overlay in pairs(bonusOverlays) do
+        overlay:SetShown(settings ~= nil and settings[BonusSettingKey(overlay)] ~= false)
+    end
+end
+Loot.RefreshBonusOverlays = RefreshBonusOverlays
 
 local function HookBonusButton(frame, button, isRoll)
-    if not button or bonusHookedButtons[button] then return end
-    local original = button:GetScript("OnClick")
-    if not original then return end
-    bonusHookedButtons[button] = true
-    button:SetScript("OnClick", function(self, mouseButton, down)
+    if not button or bonusOverlays[button] then return end
+    local overlay = CreateFrame("Button", nil, button)
+    overlay:SetAllPoints(button)
+    overlay:SetFrameLevel(button:GetFrameLevel() + 5)
+    overlay:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+    overlay.isRoll = isRoll
+    if overlay.SetPropagateMouseMotion then
+        -- Hover (highlight, tooltip) still reaches Blizzard's button below.
+        overlay:SetPropagateMouseMotion(true)
+    else
+        overlay:SetScript("OnEnter", function() button:LockHighlight() end)
+        overlay:SetScript("OnLeave", function() button:UnlockHighlight() end)
+    end
+    overlay:SetScript("OnClick", function(self)
         local settings = UIThingsDB and UIThingsDB.loot
-        local key = isRoll and "confirmBonusRoll" or "confirmBonusPass"
-        if not settings or settings[key] == false then
-            original(self, mouseButton, down)
+        if not settings or settings[BonusSettingKey(self)] == false then
+            -- Option was turned off: get out of the way for the next click.
+            self:Hide()
             return
         end
+        if not button:IsEnabled() then return end
         InvalidateBonusPrompt()
-        local data = { frame = frame, button = self, original = original,
-            mouseButton = mouseButton, down = down, generation = bonusGeneration }
-        StaticPopup_Show(isRoll and BONUS_ROLL_CONFIRM or BONUS_PASS_CONFIRM,
-            isRoll and LootSpecText() or nil, nil, data)
+        local f = BonusDialog()
+        f.data = { frame = frame, button = button, generation = bonusGeneration }
+        f.text:SetText(isRoll
+            and string.format("Are you sure you want to use a bonus roll?\n\nLoot spec: |cffffd100%s|r", LootSpecText())
+            or "Are you sure you want to pass on this bonus roll?")
+        f:Show()
     end)
+    bonusOverlays[button] = overlay
 end
 
 local function HookBonusRollFrame()
@@ -934,6 +1042,7 @@ local function HookBonusRollFrame()
     local prompt = frame.PromptFrame
     HookBonusButton(frame, (prompt and prompt.RollButton) or frame.RollButton, true)
     HookBonusButton(frame, (prompt and prompt.PassButton) or frame.PassButton, false)
+    RefreshBonusOverlays()
 end
 
 local bonusStartHooked = false

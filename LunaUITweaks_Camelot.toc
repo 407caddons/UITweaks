@@ -2,7 +2,7 @@
 ## Title: |cff00ff96Luna's UI Tweaks|r
 ## Notes: UI enhancements for WoW Forever
 ## Author: 407c
-## Version: 1.38.0
+## Version: 1.39.0
 ## X-Curse-Project-ID: 1450486
 ## SavedVariables: UIThingsDB, LunaUITweaks_TalentReminders, LunaUITweaks_ReagentData, LunaUITweaks_QuestReminders, LunaUITweaks_WarehousingData, LunaUITweaks_CharacterData
 ## SavedVariablesPerCharacter:
@@ -26,6 +26,7 @@ compat\Client.lua
 Core.lua
 utils\Style.lua
 EventBus.lua
+BlockedActions.lua
 Profiler.lua
 LayoutMode.lua
 Loaders.lua
@@ -39,6 +40,7 @@ utils\Secret.lua
 MinimapButton.lua
 Vendor.lua
 Loot.lua
+LootRollResponses.lua
 Combat.lua
 Misc.lua
 MinimapCustom.lua
@@ -56,6 +58,7 @@ CustomEncounterTimers.lua
 DungeonProgress.lua
 SpawnWatch.lua
 EncounterBars.lua
+FlightTimer.lua
 Coordinates.lua
 Destroy.lua
 BuffAlerts.lua
@@ -64,6 +67,8 @@ NameplateColors.lua
 NameplateQuestMarks.lua
 NameplateCastTarget.lua
 CooldownManager.lua
+SpellMacros.lua
+BarSaver.lua
 qualityOfLife\QualityOfLife.lua
 qualityOfLife\Cursor.lua
 qualityOfLife\AutoOpen.lua
@@ -75,6 +80,7 @@ widgets\Widgets.lua
 widgets\Time.lua
 widgets\FPS.lua
 widgets\Bags.lua
+widgets\Spec.lua
 widgets\Durability.lua
 widgets\Combat.lua
 widgets\Friends.lua

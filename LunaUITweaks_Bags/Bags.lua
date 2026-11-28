@@ -3,6 +3,7 @@ _G.LunaUITweaksBags = Bags
 local pending = false
 local nativeBankSession = false
 local function Enabled() return LunaUITweaksBagsDB and LunaUITweaksBagsDB.enabled ~= false end
+Bags.Enabled = Enabled
 
 -- Blizzard's bag frames stay fully functional but live under a hidden parent,
 -- so Blizzard's own bag state (FRAME_THAT_OPENED_BAGS, bank tab selection in
@@ -82,6 +83,7 @@ function Bags.Refresh()
     if Bags.bank and Bags.bank:IsShown() then
         local ids, available = Bags.BankIDs(Bags.bank.bankTab)
         Bags.Render(Bags.bank, ids, available)
+        Bags.UpdateBagSlots()
     end
 end
 function Bags.QueueRefresh()
@@ -124,6 +126,7 @@ function Bags.ShowBlizzard(isBank)
         Bags.nativeInventory = true
         Bags.inventory:Hide()
         Bags.SetBlizzardBagsHidden(false)
+        Bags.RefreshCloseBindings()
     end
 end
 function Bags.ApplySettings()
@@ -134,7 +137,18 @@ function Bags.ApplySettings()
         if Bags.bank then Bags.bank:Hide() end
     end
     Bags.RestorePosition()
+    Bags.RefreshCloseBindings()
     Bags.QueueRefresh()
+end
+-- Lays the hidden window out at the last moment before combat lockdown
+-- (PLAYER_REGEN_DISABLED), so opening it in combat shows current contents.
+function Bags.Prime()
+    local view = Bags.inventory
+    if not Enabled() or Bags.nativeInventory or not view or view:IsShown() or view.stale == false or InCombatLockdown() then return end
+    view.priming = true
+    local ok, err = pcall(Bags.Render, view, Bags.InventoryIDs(), true)
+    view.priming = nil
+    if not ok then geterrorhandler()(err) end
 end
 local function InstallBagHooks()
     local names = {"OpenAllBags", "OpenBackpack", "OpenBag", "ToggleAllBags", "ToggleBackpack", "ToggleBag",
@@ -152,6 +166,7 @@ local function InstallBagHooks()
                     if not AnyBlizzardBagOpen() then
                         Bags.nativeInventory = false
                         Bags.SetBlizzardBagsHidden(true)
+                        Bags.RefreshCloseBindings()
                     end
                     return
                 end
@@ -208,6 +223,10 @@ events:SetScript("OnEvent", function(_, event, arg)
             if not (C_EventUtils and C_EventUtils.IsEventValid) or C_EventUtils.IsEventValid("BAG_CONTAINER_UPDATE") then
                 events:RegisterEvent("BAG_CONTAINER_UPDATE")
             end
+            -- Buying a bank bag slot (Forever).
+            if C_EventUtils and C_EventUtils.IsEventValid and C_EventUtils.IsEventValid("PLAYERBANKBAGSLOTS_CHANGED") then
+                events:RegisterEvent("PLAYERBANKBAGSLOTS_CHANGED")
+            end
             if StackSplitFrame then StackSplitFrame:HookScript("OnHide", Bags.QueueRefresh) end
             Bags.RegisterConfig()
         else AttachBank() end
@@ -223,6 +242,7 @@ events:SetScript("OnEvent", function(_, event, arg)
         Bags.OnNewItemBagUpdate()
         Bags.QueueRefresh()
     elseif event == "PLAYER_REGEN_DISABLED" then
+        Bags.Prime()
         Bags.UpdateEscapeRegistration()
         Bags.CancelDeposit()
         Bags.UpdateDepositButton()

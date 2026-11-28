@@ -25,6 +25,74 @@ local currentNotInterruptible = false
 local fadeOutDuration = 0
 local fadeOutElapsed = 0
 
+-- Spell queue window shade and GCD strip
+local queueZone             -- shade over the last part of the cast (the queue window)
+local latencyZone           -- darker shade at the very end: your world latency
+local gcdBar                -- thin strip under the cast bar while the GCD runs
+local gcdStart, gcdDuration = 0, 0
+-- Retail's GCD spell first; Forever answers nothing for 61304 and uses Classic's 29515.
+local GCD_SPELLS = (addonTable.Client and addonTable.Client.isForever) and { 29515, 61304 } or { 61304, 29515 }
+local gcdSpell
+
+-- Channel tick marks
+local tickMarks = {}        -- pooled 2px lines on the status bar
+local tickInterval          -- seconds between ticks of the current channel (nil: no marks)
+local isForever = addonTable.Client and addonTable.Client.isForever
+-- Ticks per full channel, by spell ID.
+local RETAIL_TICKS = {
+    [15407] = 6,   -- Mind Flay
+    [47757] = 3,   -- Penance (heal)
+    [47758] = 3,   -- Penance (damage)
+    [373129] = 3,  -- Penance (Dark Reprimand, damage)
+    [400171] = 3,  -- Penance (Dark Reprimand, heal)
+    [64843] = 4,   -- Divine Hymn
+    [64902] = 5,   -- Symbol of Hope
+    [234153] = 5,  -- Drain Life
+    [198590] = 4,  -- Drain Soul
+    [755] = 5,     -- Health Funnel
+    [5143] = 5,    -- Arcane Missiles
+    [12051] = 6,   -- Evocation
+    [205021] = 5,  -- Ray of Frost
+    [740] = 4,     -- Tranquility
+    [356995] = 3,  -- Disintegrate
+    [206931] = 3,  -- Blooddrinker
+    [198013] = 10, -- Eye Beam
+    [212084] = 10, -- Fel Devastation
+    [120360] = 15, -- Barrage
+    [257044] = 7,  -- Rapid Fire
+    [113656] = 4,  -- Fists of Fury
+    [291944] = 6,  -- Regeneratin' (Zandalari)
+}
+-- Talents that change a channel's tick count: [spell] = { talent, ticks }.
+local RETAIL_TALENT_TICKS = {
+    [356995] = { 1219723, 4 }, -- Disintegrate with Azure Celerity
+    [5143] = { 236628, 7 },    -- Arcane Missiles with Amplification
+}
+-- Forever: rank 1 IDs; higher ranks match by name. Exact IDs win, so the
+-- low Arcane Missiles ranks keep their shorter count.
+local FOREVER_TICKS = {
+    [740] = 5,    -- Tranquility
+    [16914] = 10, -- Hurricane
+    [1510] = 6,   -- Volley
+    [136] = 5,    -- Mend Pet
+    [10] = 8,     -- Blizzard
+    [5143] = 3, [5144] = 4, [5145] = 5, -- Arcane Missiles ranks 1-3 (later ranks 5)
+    [12051] = 4,  -- Evocation
+    [15407] = 3,  -- Mind Flay
+    [1120] = 5,   -- Drain Soul
+    [755] = 10,   -- Health Funnel
+    [689] = 5,    -- Drain Life
+    [5740] = 4,   -- Rain of Fire
+    [1949] = 15,  -- Hellfire
+    [5138] = 5,   -- Drain Mana
+}
+-- Bandages: each has its own name, so exact IDs only.
+local FOREVER_BANDAGE_TICKS = {
+    [746] = 6, [1159] = 6, [3267] = 7, [3268] = 7, [7926] = 8, [7927] = 8, [10838] = 8,
+    [10839] = 8, [18608] = 8, [18610] = 8, [23567] = 8, [23696] = 8, [24414] = 8,
+}
+local foreverTicksByName
+
 -- == Debug ==
 
 local CASTBAR_DEBUG = false  -- set to true to enable debug logging
@@ -130,6 +198,178 @@ local function ApplyBarColor()
     statusBar:SetStatusBarColor(color.r, color.g, color.b, color.a or 1)
 end
 
+-- == Spell Queue Window / GCD ==
+
+local function Plain(v) return not (issecretvalue and issecretvalue(v)) end
+
+-- Spell queue window in seconds (CVar SpellQueueWindow, 400 ms by default).
+local function QueueWindow()
+    local ms = C_Spell and C_Spell.GetSpellQueueWindow and C_Spell.GetSpellQueueWindow()
+    if type(ms) ~= "number" or not Plain(ms) then ms = tonumber(GetCVar and GetCVar("SpellQueueWindow")) end
+    return (ms or 400) / 1000
+end
+
+-- Width of the queue window on a bar spanning `duration` seconds (0 when hidden).
+local function QueueWidth(duration)
+    if not UIThingsDB.castBar.showQueueWindow or not duration or duration <= 0 then return 0 end
+    return UIThingsDB.castBar.width * math.min(QueueWindow() / duration, 1)
+end
+
+-- World latency in seconds (GetNetStats), or nil when unreadable.
+local function Latency()
+    if not GetNetStats then return end
+    local _, _, _, world = GetNetStats()
+    if not Plain(world) or type(world) ~= "number" or world <= 0 then return end
+    return world / 1000
+end
+
+-- Width of the latency shade on a bar spanning `duration` seconds (0 when hidden).
+local function LatencyWidth(duration)
+    local latency = UIThingsDB.castBar.showLatency and Latency()
+    if not latency or not duration or duration <= 0 then return 0 end
+    return UIThingsDB.castBar.width * math.min(latency / duration, 1)
+end
+
+local function PlaceZone(zone, width, side)
+    if width < 1 then zone:Hide(); return end
+    zone:ClearAllPoints()
+    zone:SetPoint("TOP" .. side, statusBar, "TOP" .. side)
+    zone:SetPoint("BOTTOM" .. side, statusBar, "BOTTOM" .. side)
+    zone:SetWidth(width)
+    zone:Show()
+end
+
+-- Shade the end of the current cast: the right end, or the left for a channel (it drains leftward).
+local function UpdateQueueZone()
+    if not queueZone then return end
+    local side = isChanneling and "LEFT" or "RIGHT"
+    PlaceZone(queueZone, QueueWidth(castDuration), side)
+    PlaceZone(latencyZone, LatencyWidth(castDuration), side)
+end
+
+local function CooldownOf(id)
+    if C_Spell and C_Spell.GetSpellCooldown then
+        local info = C_Spell.GetSpellCooldown(id)
+        if type(info) == "table" then return true, info.startTime, info.duration end
+    elseif GetSpellCooldown then
+        local s, d = GetSpellCooldown(id)
+        if type(s) == "number" then return true, s, d end
+    end
+    return false
+end
+
+-- The running GCD's start and length, or nil (none running, or unreadable).
+local function ReadGCD()
+    local found, s, d
+    if gcdSpell then
+        found, s, d = CooldownOf(gcdSpell)
+    else
+        for _, id in ipairs(GCD_SPELLS) do
+            found, s, d = CooldownOf(id)
+            if found then gcdSpell = id; break end
+        end
+    end
+    if not found or not Plain(s) or not Plain(d) or type(s) ~= "number" or type(d) ~= "number" then return end
+    if s <= 0 or d <= 0 or s + d <= GetTime() then return end
+    return s, d
+end
+
+local function OnUpdateGCD(self)
+    local now = GetTime()
+    if now >= gcdStart + gcdDuration then
+        self:SetScript("OnUpdate", nil)
+        self:Hide()
+        return
+    end
+    self:SetValue((now - gcdStart) / gcdDuration)
+end
+
+local function OnCooldownUpdate()
+    if not gcdBar or not UIThingsDB.castBar.showGCD or not UIThingsDB.castBar.locked then return end
+    local s, d = ReadGCD()
+    if not s then
+        if gcdBar:IsShown() then gcdBar:SetScript("OnUpdate", nil); gcdBar:Hide() end
+        return
+    end
+    if s == gcdStart and d == gcdDuration and gcdBar:IsShown() then return end
+    gcdStart, gcdDuration = s, d
+    local width = QueueWidth(d)
+    gcdBar.queue:SetWidth(math.max(width, 1))
+    gcdBar.queue:SetShown(width >= 1)
+    OnUpdateGCD(gcdBar)
+    gcdBar:Show()
+    gcdBar:SetScript("OnUpdate", OnUpdateGCD)
+end
+
+-- == Channel Ticks ==
+
+local function SpellName(id)
+    if C_Spell and C_Spell.GetSpellName then return C_Spell.GetSpellName(id) end
+    return GetSpellInfo and (GetSpellInfo(id))
+end
+
+-- Forever spell name -> ticks (the most for a name). Rebuilt until every name resolves.
+local function ForeverTicksByName()
+    if foreverTicksByName and foreverTicksByName.complete then return foreverTicksByName end
+    local map, complete = {}, true
+    for id, ticks in pairs(FOREVER_TICKS) do
+        local name = SpellName(id)
+        if type(name) == "string" then
+            if not map[name] or ticks > map[name] then map[name] = ticks end
+        else
+            complete = false
+        end
+    end
+    map.complete = complete or nil
+    foreverTicksByName = map
+    return map
+end
+
+-- Ticks in a full channel of this spell, or nil when unknown.
+function CastBar.ChannelTicks(spellID, name)
+    local id = Plain(spellID) and type(spellID) == "number" and spellID or nil
+    if isForever then
+        local ticks = id and (FOREVER_TICKS[id] or FOREVER_BANDAGE_TICKS[id])
+        if ticks then return ticks end
+        if Plain(name) and type(name) == "string" then return ForeverTicksByName()[name] end
+        return
+    end
+    local ticks = id and RETAIL_TICKS[id]
+    local talent = ticks and RETAIL_TALENT_TICKS[id]
+    if talent and IsPlayerSpell and IsPlayerSpell(talent[1]) then ticks = talent[2] end
+    return ticks
+end
+
+local function HideTicks()
+    for _, mark in ipairs(tickMarks) do mark:Hide() end
+end
+
+-- A tick lands every tickInterval seconds after the channel starts. The bar drains from
+-- the right, so the tick at t seconds sits at (1 - t / duration) of the width. Pushback
+-- shortens the channel without moving its ticks, so they are placed by time.
+local function PlaceTicks()
+    HideTicks()
+    if not tickInterval or not UIThingsDB.castBar.showTicks or castDuration <= 0 then return end
+    local width, n = UIThingsDB.castBar.width, 0
+    local t = tickInterval
+    while t < castDuration - 0.01 and n < 30 do
+        n = n + 1
+        local mark = tickMarks[n]
+        if not mark then
+            mark = statusBar:CreateTexture(nil, "OVERLAY", nil, -3)
+            mark:SetColorTexture(0, 0, 0, 0.85)
+            mark:SetWidth(2)
+            tickMarks[n] = mark
+        end
+        mark:ClearAllPoints()
+        local x = width * (1 - t / castDuration)
+        mark:SetPoint("TOP", statusBar, "TOPLEFT", x, 0)
+        mark:SetPoint("BOTTOM", statusBar, "BOTTOMLEFT", x, 0)
+        mark:Show()
+        t = t + tickInterval
+    end
+end
+
 -- == Fade Out ==
 
 local function FadeOut(duration)
@@ -227,6 +467,9 @@ local function OnCastStart()
 
     spellNameText:SetText(currentSpellName)
     ApplyBarColor()
+    UpdateQueueZone()
+    tickInterval = nil
+    HideTicks()
 
     statusBar:SetMinMaxValues(0, 1)
     statusBar:SetValue(0)
@@ -258,6 +501,10 @@ local function OnChannelStart()
 
     spellNameText:SetText(currentSpellName)
     ApplyBarColor()
+    UpdateQueueZone()
+    local ticks = CastBar.ChannelTicks(spellID, name)
+    tickInterval = ticks and ticks > 1 and castDuration > 0 and castDuration / ticks or nil
+    PlaceTicks()
 
     statusBar:SetMinMaxValues(0, 1)
     statusBar:SetValue(1)
@@ -292,6 +539,7 @@ local function OnCastFailed()
     statusBar:SetStatusBarColor(fc.r, fc.g, fc.b, fc.a or 1)
     spellNameText:SetText("Failed")
     castTimeText:SetText("")
+    if queueZone then queueZone:Hide(); latencyZone:Hide() end
 
     FadeOut(0.5)
 end
@@ -302,6 +550,7 @@ local function OnCastDelayed()
     castStartTime = startTimeMs / 1000
     castEndTime = endTimeMs / 1000
     castDuration = castEndTime - castStartTime
+    UpdateQueueZone()
 end
 
 local function OnChannelUpdate()
@@ -310,6 +559,8 @@ local function OnChannelUpdate()
     castStartTime = startTimeMs / 1000
     castEndTime = endTimeMs / 1000
     castDuration = castEndTime - castStartTime
+    UpdateQueueZone()
+    PlaceTicks()
 end
 
 -- == Target Cast Bar State ==
@@ -583,6 +834,7 @@ function CastBar.ApplyEvents()
     eventFrame:RegisterUnitEvent("UNIT_SPELLCAST_EMPOWER_START", "player")
     eventFrame:RegisterUnitEvent("UNIT_SPELLCAST_EMPOWER_STOP", "player")
     eventFrame:RegisterUnitEvent("UNIT_SPELLCAST_EMPOWER_UPDATE", "player")
+    if UIThingsDB.castBar.showGCD then eventFrame:RegisterEvent("SPELL_UPDATE_COOLDOWN") end
 end
 
 eventFrame:SetScript("OnEvent", function(self, event, unit, ...)
@@ -590,6 +842,10 @@ eventFrame:SetScript("OnEvent", function(self, event, unit, ...)
 
     if event == "PLAYER_TARGET_CHANGED" then
         OnTargetChanged()
+        return
+    end
+    if event == "SPELL_UPDATE_COOLDOWN" then
+        OnCooldownUpdate()
         return
     end
 
@@ -691,6 +947,10 @@ function CastBar.UpdateSettings()
     if not castBarFrame then return end
 
     local settings = UIThingsDB.castBar
+    if gcdBar and (not settings.enabled or not settings.showGCD) then
+        gcdBar:SetScript("OnUpdate", nil)
+        gcdBar:Hide()
+    end
     if not settings.enabled then
         castBarFrame:Hide()
         CastBar.HideBlizzardCastBar()
@@ -761,6 +1021,14 @@ function CastBar.UpdateSettings()
     spark:SetSize(32, barHeight * 2.5)
     if not settings.showSpark then spark:Hide() end
 
+    -- Queue window shade and GCD strip (just below the bar's border)
+    if isCasting or isChanneling then UpdateQueueZone() else queueZone:Hide(); latencyZone:Hide() end
+    if isChanneling then PlaceTicks() else HideTicks() end
+    gcdBar:ClearAllPoints()
+    gcdBar:SetPoint("TOPLEFT", statusBar, "BOTTOMLEFT", 0, -((settings.borderSize or 0) + 1))
+    gcdBar:SetPoint("TOPRIGHT", statusBar, "BOTTOMRIGHT", 0, -((settings.borderSize or 0) + 1))
+    gcdBar:SetStatusBarTexture(texturePath)
+
     -- Lock/Unlock
     if settings.locked then
         castBarFrame:EnableMouse(false)
@@ -769,6 +1037,7 @@ function CastBar.UpdateSettings()
         if not isCasting and not isChanneling then
             castBarFrame:Hide()
         end
+        if gcdBar:IsShown() and not gcdBar:GetScript("OnUpdate") then gcdBar:Hide() end
     else
         castBarFrame:EnableMouse(true)
         castBarFrame:SetBackdrop({
@@ -785,6 +1054,17 @@ function CastBar.UpdateSettings()
         statusBar:SetValue(0.5)
         spellNameText:SetText("Cast Bar Position")
         castTimeText:SetText("1.5s")
+        -- Preview the queue window and GCD strip as on a 1.5s cast.
+        local preview = QueueWidth(1.5)
+        PlaceZone(queueZone, preview, "RIGHT")
+        PlaceZone(latencyZone, LatencyWidth(1.5), "RIGHT")
+        if settings.showGCD then
+            gcdBar:SetScript("OnUpdate", nil)
+            gcdBar:SetValue(0.5)
+            gcdBar.queue:SetWidth(math.max(preview, 1))
+            gcdBar.queue:SetShown(preview >= 1)
+            gcdBar:Show()
+        end
         if settings.showIcon then
             iconTexture:SetTexture("Interface\\Icons\\Spell_Holy_MagicalSentry")
         end
@@ -944,6 +1224,31 @@ local function Init()
     castTimeText = statusBar:CreateFontString(nil, "OVERLAY", "LunaFontHighlight")
     castTimeText:SetPoint("RIGHT", statusBar, "RIGHT", -4, 0)
     castTimeText:SetJustifyH("RIGHT")
+
+    -- Spell queue window: pressing a spell in this part of the cast queues it.
+    queueZone = statusBar:CreateTexture(nil, "OVERLAY", nil, -2)
+    queueZone:SetColorTexture(1, 0.2, 0.2, 0.45)
+    queueZone:Hide()
+    -- Latency: the last part of the cast already spent waiting on the server.
+    latencyZone = statusBar:CreateTexture(nil, "OVERLAY", nil, -1)
+    latencyZone:SetColorTexture(1, 0.55, 0, 0.75)
+    latencyZone:Hide()
+
+    -- GCD strip: its own frame so it also shows for instant casts (cast bar hidden).
+    gcdBar = CreateFrame("StatusBar", nil, UIParent)
+    gcdBar:SetFrameStrata("MEDIUM")
+    gcdBar:SetHeight(4)
+    gcdBar:SetStatusBarTexture("Interface\\TargetingFrame\\UI-StatusBar")
+    gcdBar:SetStatusBarColor(0.85, 0.85, 0.85, 1)
+    gcdBar:SetMinMaxValues(0, 1)
+    gcdBar.bg = gcdBar:CreateTexture(nil, "BACKGROUND")
+    gcdBar.bg:SetAllPoints()
+    gcdBar.bg:SetColorTexture(0, 0, 0, 0.7)
+    gcdBar.queue = gcdBar:CreateTexture(nil, "OVERLAY")
+    gcdBar.queue:SetPoint("TOPRIGHT")
+    gcdBar.queue:SetPoint("BOTTOMRIGHT")
+    gcdBar.queue:SetColorTexture(1, 0.2, 0.2, 0.6)
+    gcdBar:Hide()
 
     -- Border textures
     borderTextures.top = castBarFrame:CreateTexture(nil, "BORDER")

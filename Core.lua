@@ -60,6 +60,37 @@ function addonTable.Core.SafeAfter(delay, func)
     end
 end
 
+--- Repeating timer driven by an AnimationGroup: the client waits out the interval,
+-- so no Lua runs between ticks (unlike a throttled OnUpdate) and no timer closure
+-- is created per tick. Same shape as C_Timer.NewTicker: fn(ticker), ticker:Cancel().
+-- Host frames of cancelled tickers are reused, so restarting one does not leak frames.
+local tickerHosts = {}
+function addonTable.Core.NewTicker(interval, fn)
+    local ticker = { cancelled = false }
+    local host = table.remove(tickerHosts)
+    if not host then
+        host = CreateFrame("Frame")
+        if not host.CreateAnimationGroup then return C_Timer.NewTicker(interval, fn) end
+        host.group = host:CreateAnimationGroup()
+        host.anim = host.group:CreateAnimation("Animation")
+        host.group:SetLooping("REPEAT")
+    end
+    host.anim:SetDuration(interval)
+    host.group:SetScript("OnLoop", function()
+        if not ticker.cancelled then fn(ticker) end
+    end)
+    function ticker:Cancel()
+        if self.cancelled then return end
+        self.cancelled = true
+        host.group:Stop()
+        host.group:SetScript("OnLoop", nil)
+        tickerHosts[#tickerHosts + 1] = host
+    end
+    function ticker:IsCancelled() return self.cancelled end
+    host.group:Play()
+    return ticker
+end
+
 --- Speak a TTS message using the best available API
 -- @param message string Text to speak
 -- @param voiceType number Voice index (0 = Standard, 1 = Alternate)
@@ -75,16 +106,136 @@ function addonTable.Core.SpeakTTS(message, voiceType)
 end
 
 --- Returns the current character's key string "Name - Realm", cached after first call.
+-- Forever: first names are not unique (characters have surnames), so the key carries
+-- the full name ("Doomie Mcdoom - Realm"); and since client 1.60.1.71037 GetRealmName
+-- answers "", so the realm is the one this account's saved keys already carry.
 local characterKey
-function addonTable.Core.GetCharacterKey()
-    if not characterKey then
-        -- SafeUnitName short-circuits the concat if UnitName returns a secret
-        -- string (can happen under TWW 12.0 secure code paths).
-        local name = addonTable.Secret.SafeUnitName("player", "Unknown")
-        characterKey = name .. " - " .. GetRealmName()
+local function PublicString(v)
+    if not addonTable.Secret.IsPublic(v) or type(v) ~= "string" or v == "" then return nil end
+    return v
+end
+local function Unspaced(v) return (v:gsub("%s+", "")) end
+-- Realm for Forever keys: the live one when the client gives it (remembered), else
+-- the last one remembered, else the most common realm among saved keys.
+local function ForeverRealm()
+    local store = LunaUITweaks_CharacterData
+    local live = PublicString(GetRealmName())
+    if live then
+        if type(store) == "table" then store.foreverRealm = live end
+        return live
     end
+    if type(store) ~= "table" then return nil end
+    if PublicString(store.foreverRealm) then return store.foreverRealm end
+    local votes, best, most = {}, nil, 0
+    for key in pairs(store.characters or {}) do
+        local realm = type(key) == "string" and key:match("^.- %- (.+)$")
+        if realm then
+            votes[realm] = (votes[realm] or 0) + 1
+            if votes[realm] > most then best, most = realm, votes[realm] end
+        end
+    end
+    store.foreverRealm = best
+    return best
+end
+-- First name and full name ("Doomie", "Doomie Mcdoom"). UnitFullName's second value
+-- is the surname on Forever (the realm, or nothing, when there is none).
+local function ForeverNames(realm)
+    local name, second = UnitFullName("player")
+    name, second = PublicString(name), PublicString(second)
+    if not name then return nil end
+    local first, rest = name:match("^([^%s%-]+)[%s%-]+(.+)$")
+    if first then return first, first .. " " .. rest end
+    if not second then
+        local _, surname = UnitName("player")
+        second = PublicString(surname)
+    end
+    local live = PublicString(GetNormalizedRealmName and GetNormalizedRealmName())
+    if second and Unspaced(second) ~= (realm and Unspaced(realm)) and Unspaced(second) ~= live then
+        return name, name .. " " .. second
+    end
+    return name, name
+end
+function addonTable.Core.GetCharacterKey()
+    if characterKey then return characterKey end
+    if addonTable.Client and addonTable.Client.isForever then
+        -- Saved keys (realm) and the surname are only reliable once logged in.
+        local realm = ForeverRealm() or "Forever"
+        local _, full = ForeverNames(realm)
+        if full then
+            local key = full .. " - " .. realm
+            if IsLoggedIn() and LunaUITweaks_CharacterData then characterKey = key end
+            return key
+        end
+    end
+    -- SafeUnitName short-circuits the concat if UnitName returns a secret
+    -- string (can happen under TWW 12.0 secure code paths).
+    local name = addonTable.Secret.SafeUnitName("player", "Unknown")
+    characterKey = name .. " - " .. GetRealmName()
     return characterKey
 end
+
+-- Forever: merge records saved under older keys into the current form, once per
+-- login: "Name - " (saved after the realm went empty) into "Name - Realm", then this
+-- character's "First - Realm" into "First Surname - Realm". Tables keep the newer
+-- record (lastSeen) and gain fields only the other had; numbers use `combine`, else
+-- the newer key's value (`fromIsNewer`: the empty-realm key was written after the
+-- realm key; the full-name key after the first-name key).
+local function MergeEntry(tbl, from, to, combine, fromIsNewer)
+    if type(tbl) ~= "table" or from == to or tbl[from] == nil then return end
+    local old, cur = tbl[from], tbl[to]
+    if cur == nil then
+        tbl[to] = old
+    elseif type(old) == "table" and type(cur) == "table" then
+        local newer, older = cur, old
+        if (tonumber(old.lastSeen) or 0) > (tonumber(cur.lastSeen) or 0) then newer, older = old, cur end
+        for k, v in pairs(older) do if newer[k] == nil then newer[k] = v end end
+        tbl[to] = newer
+    elseif type(old) == "number" and type(cur) == "number" then
+        if combine then tbl[to] = combine(old, cur) elseif fromIsNewer then tbl[to] = old end
+    end
+    tbl[from] = nil
+end
+local function KeyedStores()
+    local widgets = UIThingsDB and UIThingsDB.widgets or {}
+    local stores = {
+        {LunaUITweaks_CharacterData and LunaUITweaks_CharacterData.characters},
+        {LunaUITweaks_ReagentData and LunaUITweaks_ReagentData.characters},
+        {LunaUITweaks_WarehousingData and LunaUITweaks_WarehousingData.characters},
+        {widgets.bags and widgets.bags.goldData},
+        -- Jump counts made under both keys add up.
+        {widgets.jumps and widgets.jumps.lifetime, function(a, b) return a + b end},
+    }
+    for _, item in pairs(LunaUITweaks_WarehousingData and LunaUITweaks_WarehousingData.items or {}) do
+        if type(item) == "table" and item.minKeepChars then stores[#stores + 1] = {item.minKeepChars} end
+    end
+    return stores
+end
+function addonTable.Core.MigrateForeverKeys()
+    if not (addonTable.Client and addonTable.Client.isForever) then return end
+    local realm = ForeverRealm()
+    if not realm then return end
+    local first, full = ForeverNames(realm)
+    for _, store in ipairs(KeyedStores()) do
+        local tbl, combine = store[1], store[2]
+        if type(tbl) == "table" then
+            local empty = {}
+            for key in pairs(tbl) do
+                local name = type(key) == "string" and key:match("^(.-) %- $")
+                if name and name ~= "" then empty[#empty + 1] = name end
+            end
+            for _, name in ipairs(empty) do MergeEntry(tbl, name .. " - ", name .. " - " .. realm, combine, true) end
+            if first and full and first ~= full then
+                MergeEntry(tbl, first .. " - " .. realm, full .. " - " .. realm, combine)
+            end
+        end
+    end
+end
+local keyMigration = CreateFrame("Frame")
+keyMigration:RegisterEvent("PLAYER_LOGIN")
+keyMigration:SetScript("OnEvent", function(self)
+    self:UnregisterAllEvents()
+    pcall(addonTable.Core.MigrateForeverKeys)
+end)
 
 --- Abbreviate large numbers for display (e.g. 1500000 -> "1.5M", 12500 -> "12.5K")
 -- @param value number
@@ -347,6 +498,7 @@ local function OnEvent(self, event, ...)
                 highlightBagUpgrades = false,
                 autoGreed = false,
                 autoGreedUnequippable = false,
+                rollResponses = true, -- who picked need/greed/pass, beside each roll window
                 confirmBonusRoll = true,
                 confirmBonusPass = true,
             },
@@ -367,6 +519,9 @@ local function OnEvent(self, event, ...)
                     raidNormal = false,
                     raidHeroic = false,
                     raidMythic = false,
+                    -- Forever only (no difficulties): any dungeon / any raid
+                    dungeons = false,
+                    raids = false,
                 },
                 reminders = {
                     locked = true,
@@ -416,6 +571,7 @@ local function OnEvent(self, event, ...)
                 emphasizeGlow = true, emphasizeSound = false, emphasizeGrowUp = false,
                 limitHorizon = false, horizon = 60,
                 customTimers = {}, nextCustomTimerID = 1,
+                flights = true, flightTimes = {}, flightRates = {}, -- FlightTimer.lua
                 customColor = { r = 0.7, g = 0.4, b = 1 },
                 emphasizePos = { point = "CENTER", x = -330, y = 100 },
                 encounterPos = { point = "CENTER", x = 330, y = 100 },
@@ -660,6 +816,10 @@ local function OnEvent(self, event, ...)
                 showSpellName = true,
                 showCastTime = true,
                 showSpark = true,
+                showQueueWindow = true,
+                showLatency = true,
+                showTicks = true,
+                showGCD = true,
                 nonInterruptibleColor = { r = 0.7, g = 0.7, b = 0.7, a = 1 },
                 failedColor = { r = 1, g = 0, b = 0, a = 1 },
                 channelColor = { r = 0, g = 0.6, b = 1, a = 1 },
@@ -950,9 +1110,22 @@ local function OnEvent(self, event, ...)
                     addonTable.NameplateQuestMarks.DebugTarget()
                 end
                 return
+            elseif cmd == "blocked" then
+                if addonTable.BlockedActions then
+                    addonTable.BlockedActions.Print(msg:lower():match("^%S+%s+(%S+)"))
+                end
+                return
             elseif cmd == "perf" then
                 if addonTable.Profiler and addonTable.Profiler.Toggle then
                     addonTable.Profiler.Toggle()
+                end
+                return
+            elseif cmd == "debug" then
+                local what = msg:lower():match("^%S+%s+(%S+)")
+                if what == "loot" and addonTable.Loot and addonTable.Loot.ToggleDebug then
+                    addonTable.Loot.ToggleDebug()
+                else
+                    print("Luna: /luit debug loot")
                 end
                 return
             end

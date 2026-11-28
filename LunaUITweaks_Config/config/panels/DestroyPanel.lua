@@ -25,7 +25,7 @@ function addonTable.ConfigSetup.Destroy(panel, tab, configWindow)
     desc:SetPoint("TOPLEFT", 16, -44)
     desc:SetPoint("RIGHT", -16, 0)
     desc:SetJustifyH("LEFT")
-    desc:SetText("Lists bag gear your class can't wear or that is lower item level than what you have equipped. Enchanters can disenchant while resting; other characters can sell while a merchant is open. Right-click to persistently exclude an item from both actions.")
+    desc:SetText("Lists bag gear your class can't use (armor type, shields, weapon types such as a polearm on a mage) or that is lower item level than what you have equipped. Enchanters can disenchant while resting; other characters can sell while a merchant is open. Right-click to persistently exclude an item from both actions.")
 
     -- Enable Checkbox
     local enableBtn = CreateFrame("CheckButton", "UIThingsDestroyEnableCheck", panel, "ChatConfigCheckButtonTemplate")

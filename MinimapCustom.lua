@@ -543,7 +543,7 @@ local function SetupMinimap()
             coordsText:SetText("\226\128\148, \226\128\148")
         end
         UpdateCoords()
-        coordsTicker = C_Timer.NewTicker(1, UpdateCoords)
+        coordsTicker = addonTable.Core.NewTicker(1, UpdateCoords)
 
         -- Clock update timer
         local function UpdateClock()
@@ -567,7 +567,7 @@ local function SetupMinimap()
         UpdateClock()
 
         -- Update clock every second for responsiveness
-        clockTicker = C_Timer.NewTicker(1, UpdateClock)
+        clockTicker = addonTable.Core.NewTicker(1, UpdateClock)
 
         -- Zone event handler
         -- Make it movable via a drag overlay

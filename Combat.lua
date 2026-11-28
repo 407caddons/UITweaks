@@ -166,12 +166,17 @@ local difficultyMap = {
 }
 
 local function CheckCombatLogging()
+    if not LoggingCombat then return end
     local settings = UIThingsDB.combat.combatLog or {}
 
     local _, instanceType, difficultyID = GetInstanceInfo()
     local shouldLog = false
 
-    if instanceType == "party" or instanceType == "raid" then
+    if addonTable.Client and addonTable.Client.isForever then
+        -- Forever has no instance difficulties: one switch per instance type.
+        shouldLog = (instanceType == "party" and settings.dungeons == true)
+            or (instanceType == "raid" and settings.raids == true)
+    elseif instanceType == "party" or instanceType == "raid" then
         local key = difficultyMap[difficultyID]
         if key and settings[key] then
             shouldLog = true

@@ -63,11 +63,29 @@ local function ActionSlot(button)
     return type(slot) == "number" and slot > 0 and slot or nil
 end
 
--- Spell ID on an action slot: spells directly, or a macro's resolved spell.
+local function Try(fn, ...)
+    if type(fn) ~= "function" then return nil end
+    local ok, value = pcall(fn, ...)
+    if ok then return value end
+end
+
+-- Spell ID and rank on an action slot. A macro casts the rank written in its
+-- text ("Name(Rank 3)"), whatever spell ID the client reports for it; with no
+-- rank written it casts the highest, so its rank is nil. The macro is found by
+-- the name the button shows: newer clients report the macro's spell ID, not its
+-- index, from GetActionInfo.
 local function SlotSpell(slot)
-    local kind, id = GetActionInfo(slot)
-    if kind == "spell" then return id end
-    if kind == "macro" and GetMacroSpell then return (GetMacroSpell(id)) end
+    local kind, id, subType = GetActionInfo(slot)
+    if kind == "spell" then return id, RankOf(id) end
+    if kind ~= "macro" then return nil end
+    local index = Try(GetMacroIndexByName, Try(GetActionText, slot) or "")
+    if type(index) ~= "number" or index == 0 then index = id end
+    local spell = Try(GetMacroSpell, index)
+    if not spell and subType == "spell" then spell = id end
+    local name = spell and SpellName(spell)
+    local body = Try(GetMacroBody, index)
+    if not name or type(body) ~= "string" then return spell, spell and RankOf(spell) end
+    return spell, tonumber(body:match(name:gsub("%p", "%%%0") .. "%s*%(%D-(%d+)%)"))
 end
 
 local function Overlay(button)
@@ -105,8 +123,9 @@ function Ranks.Scan()
             local button = _G[prefix .. i]
             if button then
                 local slot = enabled and ActionSlot(button)
-                local id = slot and SlotSpell(slot)
-                local name, rank = id and SpellName(id), id and RankOf(id)
+                local id, rank
+                if slot then id, rank = SlotSpell(slot) end
+                local name = id and SpellName(id)
                 local top = name and best[name]
                 local low = rank and top and rank < top.rank
                 if low then

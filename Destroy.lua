@@ -1,6 +1,7 @@
 -- Destroy.lua
 -- Disenchant helper: while resting, lists bag gear that is unusable by your
--- class or lower ilvl than what you have equipped in every matching slot,
+-- class (wrong armor type, shields, weapon types the class can't use) or lower
+-- ilvl than what you have equipped in every matching slot,
 -- and provides a one-click Disenchant button (secure macro cast).
 
 local addonName, addonTable = ...
@@ -24,6 +25,65 @@ local CLASS_ARMOR = {
     HUNTER = 3, SHAMAN = 3, EVOKER = 3,
     WARRIOR = 4, PALADIN = 4, DEATHKNIGHT = 4,
 }
+
+-- Shields (Enum.ItemArmorSubclass 6), same on both clients.
+local CAN_USE_SHIELD = { WARRIOR = true, PALADIN = true, SHAMAN = true }
+
+-- Enum.ItemWeaponSubclass usable per class: 0 1H axe, 1 2H axe, 2 bow, 3 gun,
+-- 4 1H mace, 5 2H mace, 6 polearm, 7 1H sword, 8 2H sword, 9 warglaive,
+-- 10 staff, 13 fist, 15 dagger, 16 thrown, 18 crossbow, 19 wand.
+-- Classes missing from a table are never treated as unable to use a weapon.
+local W = function(...) local t = {} for _, id in ipairs({ ... }) do t[id] = true end return t end
+local USABLE_WEAPONS
+if addonTable.Client and addonTable.Client.isForever then
+    -- Classic proficiencies (same table as Loot.lua's auto greed).
+    USABLE_WEAPONS = {
+        WARRIOR = W(0, 1, 2, 3, 4, 5, 6, 7, 8, 10, 13, 15, 16, 18),
+        PALADIN = W(0, 1, 4, 5, 6, 7, 8),
+        HUNTER  = W(0, 1, 2, 3, 6, 7, 8, 10, 13, 15, 18),
+        ROGUE   = W(2, 3, 4, 7, 13, 15, 16, 18),
+        PRIEST  = W(4, 10, 15, 19),
+        MAGE    = W(7, 10, 15, 19),
+        WARLOCK = W(7, 10, 15, 19),
+        SHAMAN  = W(0, 1, 4, 5, 10, 13, 15),
+        DRUID   = W(4, 5, 6, 10, 13, 15),
+    }
+else
+    USABLE_WEAPONS = {
+        WARRIOR     = W(0, 1, 4, 5, 6, 7, 8, 10, 13, 15),
+        PALADIN     = W(0, 1, 4, 5, 6, 7, 8),
+        DEATHKNIGHT = W(0, 1, 4, 5, 6, 7, 8),
+        HUNTER      = W(0, 1, 2, 3, 6, 7, 8, 10, 13, 15, 18),
+        ROGUE       = W(0, 4, 7, 13, 15),
+        PRIEST      = W(4, 10, 15, 19),
+        MAGE        = W(7, 10, 15, 19),
+        WARLOCK     = W(7, 10, 15, 19),
+        SHAMAN      = W(0, 1, 4, 5, 10, 13, 15),
+        DRUID       = W(4, 5, 6, 10, 13, 15),
+        MONK        = W(0, 4, 6, 7, 10, 13),
+        DEMONHUNTER = W(0, 7, 9, 13),
+        EVOKER      = W(0, 1, 4, 5, 7, 8, 10, 13, 15),
+    }
+end
+
+-- True for armor, shields and weapons the class can never use.
+function Destroy.IsUnusableGear(classFile, classID, subClassID, equipLoc)
+    if not classFile or not subClassID then return false end
+    if classID == 4 then
+        -- Armor of a type the class can never wear (cloaks are usable by all)
+        if equipLoc ~= "INVTYPE_CLOAK" and subClassID >= 1 and subClassID <= 4 then
+            local usable = CLASS_ARMOR[classFile]
+            return usable ~= nil and subClassID ~= usable
+        end
+        if subClassID == 6 then return CAN_USE_SHIELD[classFile] == nil and CLASS_ARMOR[classFile] ~= nil end
+    elseif classID == 2 then
+        -- 14 miscellaneous and 20 fishing poles are left alone.
+        if subClassID == 14 or subClassID == 20 then return false end
+        local usable = USABLE_WEAPONS[classFile]
+        return usable ~= nil and not usable[subClassID]
+    end
+    return false
+end
 
 -- equipLoc -> inventory slot(s) the item competes with
 local EQUIP_SLOTS = {
@@ -241,14 +301,10 @@ local function EvaluateItem(info, bag, slot)
     if not info.isBound and not UIThingsDB.destroy.includeBoE then return nil end
     if not UIThingsDB.destroy.includeCrafted and IsCraftedItem(bag, slot) then return nil end
 
-    -- Armor of a type the class can never wear (cloaks are usable by all)
-    if classID == 4 and equipLoc ~= "INVTYPE_CLOAK"
-        and subClassID and subClassID >= 1 and subClassID <= 4 then
-        local _, classFile = UnitClass("player")
-        local usable = CLASS_ARMOR[classFile]
-        if usable and subClassID ~= usable then
-            return "Unusable"
-        end
+    -- Wrong armor type, a shield, or a weapon type the class can't use.
+    local _, classFile = UnitClass("player")
+    if Destroy.IsUnusableGear(classFile, classID, subClassID, equipLoc) then
+        return "Unusable"
     end
 
     -- Lower ilvl than what is equipped in every candidate slot.

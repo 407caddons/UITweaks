@@ -1,5 +1,7 @@
 local _, Bags = ...
 local SIZE, STEP, COLUMNS = 36, 40, 12
+-- Labels on the free-space tiles (36 px wide), by Bags.FreeKind.
+local FREE_SHORT = {bags = "Bags", reagent = "Reag", special = "Spec"}
 local searchText = ""
 local function ApplySearch(button)
     if searchText == "" or not button.searchItemID then
@@ -52,8 +54,8 @@ local function ProxyButton(parent, text, x, y, width, postClick)
     button:SetScript("PostClick", postClick)
     return button
 end
--- Equipped bag slots (bags 1-4 and the reagent bag): see, add, swap or remove
--- bags. Uses the same cursor actions as Blizzard's bag bar (PutItemInBag /
+-- Equipped bag slots (bags 1-4 and the reagent bag; bank bags on Forever): see,
+-- add, swap or remove bags. Uses the same cursor actions as Blizzard's bag bar (PutItemInBag /
 -- PickupBagFromSlot); the game decides whether a swap is allowed.
 local BAG_SLOT_SIZE = 24
 local function EquippedBagIDs()
@@ -89,13 +91,22 @@ local function BagSlotTooltip(self)
     end
     GameTooltip:Show()
 end
-local function CreateBagSlots(view)
-    view.bagSlots = {}
-    for i, bag in ipairs(EquippedBagIDs()) do
+-- Creates buttons as needed (bought bank bags can grow) and right-aligns them.
+local function SetBagSlots(view, ids)
+    view.bagSlots = view.bagSlots or {}
+    view.bagSlotCount = #ids
+    for i, button in ipairs(view.bagSlots) do
+        button:SetShown(ids[i] ~= nil)
+        if ids[i] then
+            button.bagID = ids[i]
+            button:SetPoint("BOTTOMRIGHT", -14 - (#ids - i) * (BAG_SLOT_SIZE + 4), 10)
+        end
+    end
+    for i = #view.bagSlots + 1, #ids do
         local button = CreateFrame("Button", nil, view)
         button:SetSize(BAG_SLOT_SIZE, BAG_SLOT_SIZE)
-        button:SetPoint("BOTTOMRIGHT", -14 - (#EquippedBagIDs() - i) * (BAG_SLOT_SIZE + 4), 10)
-        button.bagID = bag
+        button:SetPoint("BOTTOMRIGHT", -14 - (#ids - i) * (BAG_SLOT_SIZE + 4), 10)
+        button.bagID = ids[i]
         button.icon = button:CreateTexture(nil, "ARTWORK")
         button.icon:SetAllPoints()
         button.count = button:CreateFontString(nil, "OVERLAY", "LunaFontNumberSmall")
@@ -115,10 +126,15 @@ local function CreateBagSlots(view)
         view.bagSlots[i] = button
     end
 end
-function Bags.UpdateBagSlots()
-    local view = Bags.inventory
-    if not view or not view.bagSlots then return end
-    for _, button in ipairs(view.bagSlots) do
+local function UpdateViewBagSlots(view)
+    if not view then return end
+    -- Bank bags (Forever) belong to the character bank, not the Warband tab.
+    if view == Bags.bank then
+        SetBagSlots(view, view.bankTab == Enum.BankType.Account and {} or Bags.BankBagIDs())
+    end
+    if not view.bagSlots then return end
+    for i, button in ipairs(view.bagSlots) do
+        if i > view.bagSlotCount then break end
         local slot = BagInventorySlot(button.bagID)
         local texture = slot and GetInventoryItemTexture("player", slot)
         if texture then
@@ -132,6 +148,10 @@ function Bags.UpdateBagSlots()
         end
         if GameTooltip:IsOwned(button) then BagSlotTooltip(button) end
     end
+end
+function Bags.UpdateBagSlots()
+    UpdateViewBagSlots(Bags.inventory)
+    UpdateViewBagSlots(Bags.bank)
 end
 local function SavePosition(view)
     local point, _, relativePoint, x, y = view:GetPoint()
@@ -170,6 +190,18 @@ function Bags.RefreshCloseBindings()
     end
     for i, key in ipairs(keys) do view:SetAttribute("close-key-" .. i, key) end
     view:SetAttribute("close-key-count", #keys)
+    -- Same bag keys (not Escape) open the window in combat, unless Luna's bags
+    -- are off or Blizzard's are in use.
+    local binder = view.combatBinder
+    if binder then
+        local open = Bags.Enabled() and not Bags.nativeInventory
+        local count = 0
+        for i = 2, open and #keys or 0 do
+            count = count + 1
+            binder:SetAttribute("open-key-" .. count, keys[i])
+        end
+        binder:SetAttribute("open-key-count", count)
+    end
     if view:IsShown() then view:Execute(view:GetAttribute("_onshow")) end
 end
 local function NewView(name, parent, isBank)
@@ -205,6 +237,31 @@ local function NewView(name, parent, isBank)
         ]])
         view:SetAttribute("_onhide", [[self:ClearBindings()]])
         view:HookScript("OnHide", function() Bags.pendingInventoryShown = nil end)
+        view:HookScript("OnShow", function() Bags.pendingInventoryShown = nil end)
+        -- Bag keys in combat: addon code cannot Show this (protected) window
+        -- then, so from combat start to end a secure snippet binds the bag keys
+        -- to a secure toggle. Out of combat Blizzard's bag functions drive it
+        -- (InstallBagHooks). Keys are set in Bags.RefreshCloseBindings.
+        local toggle = CreateFrame("Button", "LunaUITweaks_BagsSecureToggle", UIParent, "SecureHandlerClickTemplate")
+        toggle:SetSize(1, 1)
+        toggle:SetPoint("TOPLEFT")
+        toggle:EnableMouse(false)
+        toggle:RegisterForClicks("AnyUp")
+        toggle:SetFrameRef("inventory", view)
+        toggle:SetAttribute("_onclick", [[
+            local inventory = self:GetFrameRef("inventory")
+            if inventory:IsShown() then inventory:Hide() else inventory:Show() end
+        ]])
+        local binder = CreateFrame("Frame", nil, UIParent, "SecureHandlerStateTemplate")
+        binder:SetAttribute("_onstate-combat", [[
+            self:ClearBindings()
+            if newstate ~= "combat" then return end
+            for i = 1, self:GetAttribute("open-key-count") or 0 do
+                self:SetBindingClick(true, self:GetAttribute("open-key-" .. i), "LunaUITweaks_BagsSecureToggle", "LeftButton")
+            end
+        ]])
+        RegisterStateDriver(binder, "combat", "[combat] combat; peace")
+        view.combatBinder = binder
     end
     view.status = Text(view, "", 14, isBank and -73 or -40, "LunaFontHighlightSmall")
     view.scroll = CreateFrame("ScrollFrame", nil, view, "UIPanelScrollFrameTemplate")
@@ -217,11 +274,12 @@ local function NewView(name, parent, isBank)
     view.buttons = {}
     view.slotButtons = {}
     view.headings = {}
+    view.collapsed = {}
     view.footer = Text(view, "", 14, 0, "LunaFontHighlightSmall")
     view.footer:ClearAllPoints()
     view.footer:SetPoint("BOTTOMLEFT", 14, 14)
     if not isBank then
-        CreateBagSlots(view)
+        SetBagSlots(view, EquippedBagIDs())
         local search = CreateFrame("EditBox", nil, view, "InputBoxTemplate")
         view.search = search
         search:SetSize(220, 23)
@@ -367,10 +425,13 @@ local function FreeSpaceClick(self, mouse)
 end
 local function SlotButton(view, index, entry, aggregate)
     -- Bind native item buttons to physical slots, never category/display index.
-    -- The aggregate free-space tile has its own lifetime and input handlers.
+    -- The aggregate free-space tiles (one per kind of bag) have their own lifetime
+    -- and input handlers.
     local key = entry.bag .. ":" .. entry.slot
+    local freeKey = entry.freeKind or "bags"
     local button
-    if aggregate then button = view.freeButton else button = view.slotButtons[key] end
+    view.freeButtons = view.freeButtons or {}
+    if aggregate then button = view.freeButtons[freeKey] else button = view.slotButtons[key] end
     if not button then
         local inventory = view == Bags.inventory
         -- Put the native container template last so its secure XML OnClick is
@@ -399,7 +460,7 @@ local function SlotButton(view, index, entry, aggregate)
             button:SetScript("OnClick", FreeSpaceClick)
             button:SetScript("OnReceiveDrag", function(self) FreeSpaceClick(self, "LeftButton") end)
             button:SetScript("OnDragStart", function() end)
-            view.freeButton = button
+            view.freeButtons[freeKey] = button
         else
             -- Never replace, save/reinstall, or wrap the native input scripts.
             -- Set the physical bag/slot once and leave them unchanged thereafter.
@@ -449,6 +510,7 @@ end
 local function Populate(button, entry)
     button.freeSpaceIDs = nil
     if button.freeCount then button.freeCount:Hide() end
+    if button.freeLabel then button.freeLabel:Hide() end
     if button.aggregateSlot then
         button:SetBagID(entry.bag)
         button:SetID(entry.slot)
@@ -540,10 +602,64 @@ local function DropTile(view, kind)
     view.dropTiles[kind] = tile
     return tile
 end
+-- Arrow before a section title: collapses the section to its title. Session only
+-- (per window, by section name); the layout rebuilds out of combat.
+local function SectionToggle(view, label)
+    local toggle = CreateFrame("Button", nil, view.content)
+    toggle:SetHeight(16)
+    toggle.arrow = toggle:CreateTexture(nil, "ARTWORK")
+    toggle.arrow:SetSize(12, 12)
+    toggle.arrow:SetTexture("Interface\\ChatFrame\\ChatFrameExpandArrow")
+    toggle.arrow:SetPoint("RIGHT", label, "LEFT", -3, 0)
+    toggle:SetPoint("LEFT", toggle.arrow, "LEFT", -2, 0)
+    toggle:SetPoint("RIGHT", label, "RIGHT", 2, 0)
+    toggle:SetScript("OnClick", function(self)
+        view.collapsed[self.section] = not view.collapsed[self.section] or nil
+        Bags.Refresh()
+    end)
+    return toggle
+end
+-- In combat the layout cannot move (protected buttons), but each button keeps
+-- its physical slot: refresh icon, count, lock, quality and cooldown in place.
+-- Items landing in a slot that was free wait for the layout after combat.
+local function Touch(view)
+    for _, button in ipairs(view.buttons) do
+        if button:IsShown() then
+            if button.aggregateSlot then
+                if button.freeCount and button.freeSpaceIDs then
+                    local free = 0
+                    for _, bag in ipairs(button.freeSpaceIDs) do
+                        if bag ~= Bags.keyringID then free = free + (C_Container.GetContainerNumFreeSlots(bag) or 0) end
+                    end
+                    button.freeCount:SetText(tostring(free))
+                end
+            else
+                local info = C_Container.GetContainerItemInfo(button:GetBagID(), button:GetID())
+                SetItemButtonTexture(button, info and info.iconFileID)
+                SetItemButtonCount(button, info and info.stackCount or 0)
+                SetItemButtonDesaturated(button, info and info.isLocked or false)
+                SetItemButtonQuality(button, info and info.quality, info and info.hyperlink)
+                button:SetHasItem(info ~= nil)
+                if button.itemLevel then
+                    local level = info and Bags.GearItemLevel(info)
+                    button.itemLevel:SetText(level or "")
+                    button.itemLevel:SetShown(level ~= nil)
+                end
+                UpdateSlotCooldown(button)
+            end
+        end
+    end
+end
 function Bags.Render(view, ids, available)
-    if not view or not view:IsShown() then return end
+    if not view then return end
+    -- Hidden: lay out later (on show, or Bags.Prime as combat starts).
+    if not view:IsShown() and not view.priming then
+        view.stale = true
+        return
+    end
     if InCombatLockdown() then
         view.status:SetText("Layout updates resume after combat.")
+        Touch(view)
         return
     end
     if StackSplitFrame and StackSplitFrame:IsShown() then
@@ -570,12 +686,21 @@ function Bags.Render(view, ids, available)
         if not label then
             label = Text(view.content, "", 0, 0)
             view.headings[heading] = label
+            label.toggle = SectionToggle(view, label)
         end
+        local collapsed = view.collapsed[name]
+        label.toggle.section = name
+        label.toggle.arrow:SetRotation(collapsed and 0 or -math.pi / 2)
         label:ClearAllPoints()
-        if side == "right" then label:SetPoint("TOPRIGHT", -(STEP - SIZE), -y) else label:SetPoint("TOPLEFT", 0, -y) end
+        if side == "right" then label:SetPoint("TOPRIGHT", -(STEP - SIZE), -y) else label:SetPoint("TOPLEFT", 16, -y) end
         label:SetText(name .. " (" .. #items .. ")")
         label:Show()
+        label.toggle:Show()
         y = y + 24
+        if collapsed then
+            y = y + 4
+            return y
+        end
         for i, entry in ipairs(items) do
             index = index + 1
             local button = SlotButton(view, index, entry, aggregate)
@@ -614,28 +739,68 @@ function Bags.Render(view, ids, available)
             Section(category.name, scan[category.key], nil, view == Bags.inventory and category.dropKind or nil)
         end
     end
-    if #scan.empty > 0 then
-        Section("Free Space", {scan.empty[1]}, true)
-        -- One tile represents every free slot, with a visible count even when only one remains.
-        local button = view.buttons[index]
-        button.freeSpaceIDs = ids
-        if not button.freeCount then
-            button.freeCount = Text(button, "", 0, 0, "LunaFontHighlightSmall")
-            button.freeCount:ClearAllPoints()
-            button.freeCount:SetPoint("BOTTOMRIGHT", -2, 2)
+    -- Free space: one tile per kind of bag (regular, reagent, special), so an
+    -- empty reagent bag doesn't hide how full the regular bags are. With more
+    -- than one kind the regular count is always listed, even at 0.
+    local kinds = {}
+    for _, kind in ipairs(Bags.freeKinds) do
+        if scan.freeIDs[kind.key] then kinds[#kinds + 1] = kind end
+    end
+    local multi = #kinds > 1
+    local function FreeSummary()
+        if not multi then return tostring(#scan.empty) end
+        local parts = {}
+        for _, kind in ipairs(kinds) do
+            local n = #scan.free[kind.key]
+            if n > 0 or kind.key == "bags" then parts[#parts + 1] = n .. " " .. kind.label:lower() end
         end
-        button.freeCount:SetText(tostring(#scan.empty))
-        button.freeCount:Show()
-        view.headings[heading]:SetText("Free Space (" .. #scan.empty .. ")")
+        return table.concat(parts, " \194\183 ")
+    end
+    if #scan.empty > 0 then
+        local tiles = {}
+        for _, kind in ipairs(kinds) do
+            local free = scan.free[kind.key]
+            if #free > 0 then tiles[#tiles + 1] = free[1] end
+        end
+        local first = index + 1
+        Section("Free Space", tiles, true)
+        view.headings[heading]:SetText("Free Space (" .. FreeSummary() .. ")")
+        -- Each tile stands for every free slot of its kind, with a visible count
+        -- even when only one remains (no tiles while the section is collapsed).
+        for i = first, index do
+            local button = view.buttons[i]
+            local kind = tiles[i - first + 1].freeKind
+            button.freeSpaceIDs = scan.freeIDs[kind]
+            if not button.freeCount then
+                button.freeCount = Text(button, "", 0, 0, "LunaFontHighlightSmall")
+                button.freeCount:ClearAllPoints()
+                button.freeCount:SetPoint("BOTTOMRIGHT", -2, 2)
+            end
+            button.freeCount:SetText(tostring(#scan.free[kind]))
+            button.freeCount:Show()
+            if multi then
+                if not button.freeLabel then
+                    button.freeLabel = button:CreateFontString(nil, "OVERLAY", "LunaFontHighlightSmall")
+                    button.freeLabel:SetFont(LunaUITweaksAPI.Style.Font(), 9, "OUTLINE")
+                    button.freeLabel:SetPoint("TOP", 0, -2)
+                end
+                button.freeLabel:SetText(FREE_SHORT[kind] or kind)
+                button.freeLabel:Show()
+            end
+        end
     end
     for _, button in pairs(view.slotButtons) do if not used[button] then button:Hide() end end
-    if view.freeButton and not used[view.freeButton] then view.freeButton:Hide() end
+    for _, button in pairs(view.freeButtons or {}) do if not used[button] then button:Hide() end end
     for _, tile in pairs(view.dropTiles or {}) do if not usedTiles[tile] then tile:Hide() end end
-    for i = heading + 1, #view.headings do view.headings[i]:Hide() end
+    for i = heading + 1, #view.headings do
+        view.headings[i]:Hide()
+        view.headings[i].toggle:Hide()
+    end
     view.content:SetHeight(math.max(y, 1))
     view.scroll:SetVerticalScroll(math.min(view.scroll:GetVerticalScroll(), math.max(0, y - view.scroll:GetHeight())))
     view.status:SetText(view.depositMessage or (not available and "This bank is unavailable here." or (scan.capacity == 0 and "No purchased bank tabs." or "")))
-    view.footer:SetText(("%d / %d slots used   •   %d free"):format(scan.occupied, scan.capacity, #scan.empty))
+    view.footer:SetText(("%d / %d slots used   •   %s free"):format(scan.occupied, scan.capacity, FreeSummary()))
+    view.stale = false
 end
 function Bags.UpdateCooldowns()
     for _, view in ipairs({Bags.inventory, Bags.bank}) do

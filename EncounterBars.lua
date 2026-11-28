@@ -10,7 +10,7 @@ local elapsedSinceUpdate = 0
 local styleVersion = 0
 local loopRunning = false
 local countdownSoundWarning = false
-local TIMER_KINDS = { "pull", "break" }
+local TIMER_KINDS = { "pull", "break", "flight" }
 local Refresh, UpdateLoop
 local UpdateAliases
 local function DB() return UIThingsDB and UIThingsDB.encounterBars end
@@ -214,6 +214,7 @@ local function Draw(entry, remaining, index, anchorKey, position, paused, suppre
     f:Show()
     local countdown = entry.kind and db.timerCountdown or (not entry.kind and db.countdown)
     if entry.custom and entry.countdown ~= nil then countdown = entry.countdown end
+    if entry.silent then countdown = false end
     if not paused then Speak(entry, remaining, not preview and countdown) end
 end
 
@@ -306,7 +307,7 @@ Refresh = function(suppressTransitions)
         if entry then
             local remaining = entry.ends - GetTime()
             if remaining <= 0 then
-                Speak(entry, remaining, DB().timerCountdown and not preview)
+                Speak(entry, remaining, DB().timerCountdown and not preview and not entry.silent)
                 StopTimer(kind)
             else
                 position = position + 1; count = count + 1
@@ -453,6 +454,20 @@ function Bars.StartPull(seconds)
     if IsInGroup() then return C_PartyInfo.DoCountdown(seconds) end
     SetTimer("pull", seconds)
     return true
+end
+-- Timers owned by other modules (Flight Timer), shown with pull/break: no start
+-- sound and no spoken countdown.
+function Bars.StartExternalTimer(kind, name, icon, seconds, duration)
+    if not Bars.IsActive() then return false end
+    SetTimer(kind, seconds, duration, true)
+    local entry = timers[kind]
+    if not entry then return false end
+    entry.name, entry.icon, entry.silent = name, icon, true
+    Refresh()
+    return true
+end
+function Bars.StopExternalTimer(kind)
+    if timers[kind] then StopTimer(kind); if active then Refresh() end end
 end
 function Bars.GetPullRemaining()
     if Bars.IsActive() and timers.pull then return math.max(0, timers.pull.ends - GetTime()) end

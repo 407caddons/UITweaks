@@ -736,6 +736,54 @@ function addonTable.ConfigSetup.AddonVersions(panel, tab, configWindow)
     noDataText:SetText("Not in a group, or no responses received yet.")
     noDataText:SetTextColor(0.5, 0.5, 0.5)
 
+    -- Blocked actions (BlockedActions.lua; same list as /luit blocked), kept
+    -- just below the player rows (re-anchored in UpdateList).
+    local BLOCKED_SHOWN = 12
+    local blockedHeader = panel:CreateFontString(nil, "OVERLAY", "LunaFontNormal")
+    blockedHeader:SetText("Blocked actions")
+    blockedHeader:SetTextColor(.35, .9, .76)
+
+    local clearBlockedBtn = CreateFrame("Button", nil, panel, "UIPanelButtonTemplate")
+    clearBlockedBtn:SetSize(80, 22)
+    clearBlockedBtn:SetPoint("LEFT", blockedHeader, "RIGHT", 12, 0)
+    clearBlockedBtn:SetText("Clear")
+    clearBlockedBtn:SetScript("OnClick", function()
+        if addonTable.BlockedActions then addonTable.BlockedActions.Clear() end
+    end)
+
+    local blockedHint = panel:CreateFontString(nil, "OVERLAY", "LunaFontDisableSmall")
+    blockedHint:SetPoint("TOPLEFT", blockedHeader, "BOTTOMLEFT", 0, -6)
+    blockedHint:SetWidth(550)
+    blockedHint:SetJustifyH("LEFT")
+    blockedHint:SetText("Protected actions the game blocked for Luna or its companions (taint), newest first. Also /luit blocked.")
+
+    local blockedText = panel:CreateFontString(nil, "OVERLAY", "LunaFontHighlightSmall")
+    blockedText:SetPoint("TOPLEFT", blockedHint, "BOTTOMLEFT", 0, -6)
+    blockedText:SetWidth(550)
+    blockedText:SetJustifyH("LEFT")
+    blockedText:SetSpacing(3)
+
+    local function UpdateBlocked()
+        local entries = addonTable.BlockedActions and addonTable.BlockedActions.Entries() or {}
+        clearBlockedBtn:SetEnabled(#entries > 0)
+        if #entries == 0 then
+            blockedText:SetText("|cff808080None recorded.|r")
+            return
+        end
+        local lines = {}
+        for i = 1, math.min(#entries, BLOCKED_SHOWN) do
+            local e = entries[i]
+            lines[i] = string.format("%s x%d|r  %s  |cffaaaaaa%s  (last %s%s)|r",
+                e.kind == "forbidden" and "|cffff5555forbidden" or "|cffffaa33blocked",
+                e.count or 1, tostring(e.func):gsub("|", "||"), tostring(e.addon),
+                e.last or "?", e.combat and ", in combat" or "")
+        end
+        if #entries > BLOCKED_SHOWN then
+            lines[#lines + 1] = string.format("|cff808080+%d more (/luit blocked)|r", #entries - BLOCKED_SHOWN)
+        end
+        blockedText:SetText(table.concat(lines, "\n"))
+    end
+
     local function UpdateList()
         local playerData = {}
         if addonTable.AddonVersions then
@@ -818,6 +866,10 @@ function addonTable.ConfigSetup.AddonVersions(panel, tab, configWindow)
         else
             noDataText:Show()
         end
+
+        blockedHeader:ClearAllPoints()
+        blockedHeader:SetPoint("TOPLEFT", count > 0 and rowFrames[math.min(count, MAX_ROWS)] or noDataText, "BOTTOMLEFT", 0, -18)
+        UpdateBlocked()
     end
 
     -- Register callback
@@ -828,6 +880,11 @@ function addonTable.ConfigSetup.AddonVersions(panel, tab, configWindow)
     panel:SetScript("OnShow", function()
         UpdateList()
     end)
+    if addonTable.BlockedActions then
+        addonTable.BlockedActions.onChanged = function()
+            if panel:IsVisible() then UpdateBlocked() end
+        end
+    end
 
     UpdateList()
 end
