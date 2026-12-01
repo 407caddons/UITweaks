@@ -1175,38 +1175,12 @@ local function ShouldPromptForReset()
     return eventsRegistered and settings and settings.enabled and settings.clearOnInstance
 end
 
--- Luna's own dialog, not StaticPopup: showing/hiding a StaticPopup from addon
--- code taints Blizzard's shared popup list, and later secure StaticPopup_Hide
--- calls (e.g. Guild Control UI on leaving an instance) are blocked.
-local resetDialog
-local function ResetDialog()
-    if resetDialog then return resetDialog end
-    local f = CreateFrame("Frame", "LunaDamageMeterResetPrompt", UIParent, "BasicFrameTemplateWithInset")
-    f:SetSize(320, 130); f:SetFrameStrata("DIALOG"); f:SetToplevel(true)
-    f:SetPoint("TOP", 0, -135); f:EnableMouse(true); f:Hide()
-    local title = f:CreateFontString(nil, "OVERLAY", "LunaFontHighlight")
-    title:SetPoint("TOP", 0, -5); title:SetText("Damage Meter")
-    local text = f:CreateFontString(nil, "OVERLAY", "LunaFontHighlight")
-    text:SetPoint("TOPLEFT", 16, -34); text:SetPoint("TOPRIGHT", -16, -34)
-    text:SetText("Clear damage meter history for this instance?\n\nThis clears shared Luna and Blizzard damage meter history.")
-    local yes = LunaUITweaksAPI.Style.Button(CreateFrame("Button", nil, f, "UIPanelButtonTemplate"))
-    yes:SetSize(90, 24); yes:SetPoint("BOTTOMRIGHT", f, "BOTTOM", -6, 14); yes:SetText(YES or "Yes")
-    local no = LunaUITweaksAPI.Style.Button(CreateFrame("Button", nil, f, "UIPanelButtonTemplate"))
-    no:SetSize(90, 24); no:SetPoint("BOTTOMLEFT", f, "BOTTOM", 6, 14); no:SetText(NO or "No")
-    yes:SetScript("OnClick", function()
-        local instance = f.instance
-        f:Hide()
-        if ShouldPromptForReset() and instance == InstanceKey() and not InCombatLockdown() then
-            addonTable.DamageMeter.ResetData()
-        end
-    end)
-    no:SetScript("OnClick", function() f:Hide() end)
-    tinsert(UISpecialFrames, "LunaDamageMeterResetPrompt")
-    resetDialog = f
-    return f
-end
+-- Luna's own dialog (Style.Confirm), not StaticPopup: showing/hiding a StaticPopup
+-- from addon code taints Blizzard's shared popup list, and later secure
+-- StaticPopup_Hide calls (e.g. Guild Control UI on leaving an instance) are blocked.
+local RESET_PROMPT = "LunaDamageMeterResetPrompt"
 local function HideResetPrompt()
-    if resetDialog then resetDialog:Hide() end
+    LunaUITweaksAPI.Style.HideConfirm(RESET_PROMPT)
 end
 
 local function ShowPendingResetPrompt()
@@ -1217,9 +1191,13 @@ local function ShowPendingResetPrompt()
     end
     -- ResetData cannot run in combat; wait until the player can answer and reset.
     if InCombatLockdown() then return end
-    local dialog = ResetDialog()
-    dialog.instance = pendingResetInstance
-    dialog:Show()
+    LunaUITweaksAPI.Style.Confirm{ key = RESET_PROMPT, title = "Damage Meter", accept = YES or "Yes", cancel = NO or "No",
+        text = "Clear damage meter history for this instance?\n\nThis clears shared Luna and Blizzard damage meter history.",
+        data = pendingResetInstance, onAccept = function(instance)
+            if ShouldPromptForReset() and instance == InstanceKey() and not InCombatLockdown() then
+                addonTable.DamageMeter.ResetData()
+            end
+        end }
     pendingResetInstance = nil
 end
 local function OnZoneChanged()

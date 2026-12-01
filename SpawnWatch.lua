@@ -306,6 +306,23 @@ function SpawnWatch.Toggle()
     end
 end
 
+-- /sw <name>: opens the panel and starts watching for that name at once.
+function SpawnWatch.WatchFor(name)
+    if not frame and InCombatLockdown() then
+        print("|cFF00FF96Spawn Watch|r: can't open during combat.")
+        return
+    end
+    Ensure()
+    if not ShowPanel() then
+        print("|cFF00FF96Spawn Watch|r: can't open during combat.")
+        return
+    end
+    if state == "watching" then Stop() end
+    edit:SetText(name)
+    edit:ClearFocus()
+    Start()
+end
+
 addon.EventBus.Register("PLAYER_REGEN_ENABLED", function()
     if pendingAttributes then ApplyTargetButton() end
     if pendingHide then HidePanel() end
@@ -326,7 +343,8 @@ SlashCmdList["LUNASPAWNWATCH"] = function(msg)
         print("|cFF00FF96Spawn Watch|r nameplates:", #names == 0 and "none visible (are enemy nameplates on? press V)" or table.concat(names, ", "))
         return
     end
-    SpawnWatch.Toggle()
+    local name = Trim(msg or "")
+    if name ~= "" then SpawnWatch.WatchFor(name) else SpawnWatch.Toggle() end
 end
 
 -- Layout Mode integration: show the panel while unlocked so it can be dragged.

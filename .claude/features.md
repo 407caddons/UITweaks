@@ -38,6 +38,6 @@ No earlier file existed, so everything here is **[NEW]**. Ideas avoid needing a 
 | # | Idea | Client | Ease | Notes |
 |---|---|---|---|---|
 | 19 | **Per-character settings profiles** (choose account-wide or per-character for each module or overall) | F+R | Hard | Touches `ApplyDefaults` and every module reading `UIThingsDB` directly. Worth designing once |
-| 20 | **`/luit debug` hub:** one place to toggle the scattered diagnostics (`/greeddebug`, `/lunacastdebug`, `/lunatankdebug`, `/luitautoopen`, blocked actions) | F+R | Easy | See code review Medium #7 |
+| 20 | **`/luit debug` hub:** one place to toggle the scattered diagnostics (`/greeddebug`, `/sw debug`, blocked actions; `/lunacastdebug`, `/lunatankdebug` and `/luitautoopen` were removed 2026-11-29) | F+R | Easy | See code review Medium #7 |
 | 21 | **Shared `Style.Dialog`**, and moving remaining StaticPopups to it (`/rl`, Bags deposit, Warehousing, Talent Manager, bonus roll) | F+R | Medium | Removes a class of taint (code review High #1, Medium #4) |
 | 22 | **"What's new on Forever" first-run page** after an update, listing new Forever-only features | F | Easy | Spell Macros, Bar Saver, Spawn Watch and Dungeon Progress are easy to miss |

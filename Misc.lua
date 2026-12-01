@@ -503,7 +503,8 @@ SlashCmdList["LUNAUIRELOAD"] = function()
     else
         -- If LunaUI isn't handling it, pass it to standard /reload or just do nothing
         -- This ensures we don't block other addons if our feature is disabled
-        StaticPopup_Show("RELOAD_UI")
+        LunaUITweaksAPI.Style.Confirm{ key = "LunaReloadUIConfirm", title = "Reload UI",
+            text = "Reload the user interface?", accept = "Reload", onAccept = ReloadUI }
     end
 end
 

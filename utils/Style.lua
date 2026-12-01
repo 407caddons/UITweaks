@@ -110,3 +110,76 @@ function Style.Button(button)
     end
     return button
 end
+
+-- Confirmation dialog on Luna's own frame. Use this instead of StaticPopup_Show:
+-- showing a StaticPopup from addon code taints Blizzard's shared popup list.
+--   Style.Confirm{ key = "LunaThing", title = "Title", text = "Sure?", accept = "Delete", cancel = "Cancel",
+--                  data = anything, onAccept = function(data) end, onCancel = function(data) end }
+-- One frame per key, named after it (so Escape closes it). Showing the same key
+-- again replaces the question. onCancel runs for Cancel, Escape and the X;
+-- Style.HideConfirm(key) closes it without running either.
+local confirms = {}
+function Style.Confirm(cfg)
+    local f = confirms[cfg.key]
+    if not f then
+        f = CreateFrame("Frame", cfg.key, UIParent, "BasicFrameTemplateWithInset")
+        confirms[cfg.key] = f
+        f:SetWidth(cfg.width or 340)
+        f:SetFrameStrata("FULLSCREEN_DIALOG")
+        f:SetToplevel(true)
+        f:SetPoint("CENTER", 0, 120)
+        f:EnableMouse(true)
+        f:Hide()
+        f.title = f:CreateFontString(nil, "OVERLAY", "LunaFontHighlight")
+        f.title:SetPoint("TOP", 0, -5)
+        f.text = f:CreateFontString(nil, "OVERLAY", "LunaFontHighlight")
+        f.text:SetPoint("TOPLEFT", 16, -34)
+        f.text:SetPoint("TOPRIGHT", -16, -34)
+        f.text:SetJustifyH("CENTER")
+        f.yes = Style.Button(CreateFrame("Button", nil, f, "UIPanelButtonTemplate"))
+        f.yes:SetSize(100, 24)
+        f.no = Style.Button(CreateFrame("Button", nil, f, "UIPanelButtonTemplate"))
+        f.no:SetSize(100, 24)
+        f.yes:SetScript("OnClick", function()
+            local shown = f.cfg
+            f.answered = true
+            f:Hide()
+            if shown.onAccept then shown.onAccept(shown.data) end
+        end)
+        f.no:SetScript("OnClick", function() f:Hide() end)
+        f:SetScript("OnHide", function()
+            if f.answered then return end
+            f.answered = true
+            if f.cfg.onCancel then f.cfg.onCancel(f.cfg.data) end
+        end)
+        tinsert(UISpecialFrames, cfg.key)
+    end
+    f.cfg, f.answered = cfg, true
+    f:Hide() -- a question still open is replaced, not cancelled
+    f.answered = false
+    f.title:SetText(cfg.title or "Confirm")
+    f.text:SetText(cfg.text or "")
+    f.yes:SetText(cfg.accept or "OK")
+    f.no:SetText(cfg.cancel or "Cancel")
+    f.yes:ClearAllPoints()
+    f.no:ClearAllPoints()
+    if cfg.cancel == false then
+        f.no:Hide()
+        f.yes:SetPoint("BOTTOM", f, "BOTTOM", 0, 14)
+    else
+        f.no:Show()
+        f.yes:SetPoint("BOTTOMRIGHT", f, "BOTTOM", -6, 14)
+        f.no:SetPoint("BOTTOMLEFT", f, "BOTTOM", 6, 14)
+    end
+    f:SetHeight(34 + (f.text:GetStringHeight() or 0) + 60)
+    f:Show()
+    return f
+end
+
+function Style.HideConfirm(key)
+    local f = confirms[key]
+    if f and f:IsShown() then
+        f.answered = true
+        f:Hide()
+    end
+end

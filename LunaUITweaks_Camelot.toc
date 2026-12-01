@@ -2,7 +2,7 @@
 ## Title: |cff00ff96Luna's UI Tweaks|r
 ## Notes: UI enhancements for WoW Forever
 ## Author: 407c
-## Version: 1.39.0
+## Version: 1.40.0
 ## X-Curse-Project-ID: 1450486
 ## SavedVariables: UIThingsDB, LunaUITweaks_TalentReminders, LunaUITweaks_ReagentData, LunaUITweaks_QuestReminders, LunaUITweaks_WarehousingData, LunaUITweaks_CharacterData
 ## SavedVariablesPerCharacter:
@@ -35,10 +35,13 @@ ConfigHelpers.lua
 
 # Secret-value helpers for TWW 12.0+ (must load before feature modules)
 utils\Secret.lua
+utils\SideList.lua
+utils\Spellbook.lua
 
 # Feature modules
 MinimapButton.lua
 Vendor.lua
+VendorList.lua
 Loot.lua
 LootRollResponses.lua
 Combat.lua
@@ -63,6 +66,7 @@ Coordinates.lua
 Destroy.lua
 BuffAlerts.lua
 ProcAlerts.lua
+CastProcs.lua
 NameplateColors.lua
 NameplateQuestMarks.lua
 NameplateCastTarget.lua
@@ -76,6 +80,7 @@ qualityOfLife\Convenience.lua
 qualityOfLife\SpellRanks.lua
 qualityOfLife\TalentPoints.lua
 qualityOfLife\GroupBuffs.lua
+qualityOfLife\MailItems.lua
 widgets\Widgets.lua
 widgets\Time.lua
 widgets\FPS.lua
@@ -102,6 +107,7 @@ widgets\SessionStats.lua
 widgets\Lockouts.lua
 widgets\XPRep.lua
 widgets\Haste.lua
+widgets\ManaRegen.lua
 widgets\Crit.lua
 widgets\WaypointDistance.lua
 widgets\AddonComm.lua

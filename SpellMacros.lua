@@ -33,18 +33,7 @@ function Macros.Spells()
 end
 
 -- Spellbook ------------------------------------------------------------------
-local function Try(fn, ...)
-    if type(fn) ~= "function" then return nil end
-    local ok, a, b = pcall(fn, ...)
-    if ok then return a, b end
-end
-local function SpellName(id)
-    return Try(C_Spell and C_Spell.GetSpellName, id) or Try(GetSpellInfo, id)
-end
-local function RankOf(id)
-    local text = Try(C_Spell and C_Spell.GetSpellSubtext, id) or Try(GetSpellSubtext, id)
-    return type(text) == "string" and tonumber(text:match("(%d+)")) or nil
-end
+local Try, SpellName, RankOf = addon.Spellbook.Try, addon.Spellbook.Name, addon.Spellbook.Rank
 function Macros.Icon(id)
     return id and (Try(C_Spell and C_Spell.GetSpellTexture, id) or Try(GetSpellTexture, id)) or 134400
 end
@@ -52,10 +41,16 @@ end
 -- Returns book[name] = {name, tab, id (highest rank), maxRank, ids[rank]} and
 -- tabs = {{name, spells = {names, sorted}}}, active spells only.
 local function Scan()
-    local book, tabs = {}, {}
-    local function Consider(id, tab)
-        local name = id and SpellName(id)
+    local book, tabs, byIndex = {}, {}, {}
+    addon.Spellbook.Each(function(id, _, bookTab)
+        local name = SpellName(id)
         if not name then return end
+        local tab = byIndex[bookTab.index]
+        if not tab then
+            tab = { name = bookTab.name, spells = {} }
+            byIndex[bookTab.index] = tab
+            tabs[#tabs + 1] = tab
+        end
         local spell = book[name]
         if not spell then
             spell = { name = name, tab = tab.name, id = id, ids = {} }
@@ -67,41 +62,8 @@ local function Scan()
             spell.ids[rank] = id
             if not spell.maxRank or rank > spell.maxRank then spell.maxRank, spell.id = rank, id end
         end
-    end
-    if C_SpellBook and C_SpellBook.GetNumSpellBookSkillLines and C_SpellBook.GetSpellBookItemInfo then
-        local bank = Enum.SpellBookSpellBank and Enum.SpellBookSpellBank.Player or 0
-        -- Retail lists not-yet-learned spells and flyouts (e.g. portals) in the book too.
-        local types = Enum.SpellBookItemType or {}
-        local skip = {}
-        if types.FutureSpell then skip[types.FutureSpell] = true end
-        if types.Flyout then skip[types.Flyout] = true end
-        for line = 1, C_SpellBook.GetNumSpellBookSkillLines() do
-            local info = C_SpellBook.GetSpellBookSkillLineInfo(line)
-            if info and not info.offSpecID then
-                local tab = { name = info.name or ("Tab " .. line), spells = {} }
-                tabs[#tabs + 1] = tab
-                for i = info.itemIndexOffset + 1, info.itemIndexOffset + info.numSpellBookItems do
-                    local item = C_SpellBook.GetSpellBookItemInfo(i, bank)
-                    if item and not item.isPassive and not item.isOffSpec and not skip[item.itemType] then
-                        Consider(item.spellID or item.actionID, tab)
-                    end
-                end
-            end
-        end
-    elseif GetNumSpellTabs and GetSpellTabInfo and GetSpellBookItemInfo then
-        for t = 1, GetNumSpellTabs() do
-            local name, _, offset, count = GetSpellTabInfo(t)
-            local tab = { name = name or ("Tab " .. t), spells = {} }
-            tabs[#tabs + 1] = tab
-            for i = offset + 1, offset + count do
-                local kind, id = GetSpellBookItemInfo(i, BOOKTYPE_SPELL or "spell")
-                if kind == "SPELL" and not Try(IsPassiveSpell, id) then Consider(id, tab) end
-            end
-        end
-    end
-    for i = #tabs, 1, -1 do
-        if #tabs[i].spells == 0 then table.remove(tabs, i) else table.sort(tabs[i].spells) end
-    end
+    end)
+    for _, tab in ipairs(tabs) do table.sort(tab.spells) end
     return book, tabs
 end
 function Macros.Spellbook()
@@ -162,11 +124,104 @@ function Macros.Conditions(e)
     return table.concat(out)
 end
 
+-- Cat Form (spell 768): its name and its shapeshift form number, for "[noform:N]". nil if you don't have it.
+function Macros.CatForm()
+    local name = (C_Spell and C_Spell.GetSpellName and C_Spell.GetSpellName(768)) or (GetSpellInfo and (GetSpellInfo(768)))
+    if not name or not GetShapeshiftFormInfo then return nil end
+    for i = 1, GetNumShapeshiftForms() or 0 do
+        local a, b, c, d = GetShapeshiftFormInfo(i)
+        if a == name or b == name or d == 768 or c == 768 then return name, i end
+    end
+end
+
+-- Situations a rule can wait for ("When ..."), as {value = macro condition, label}.
+-- Forms are listed only for what this character has.
+local function FormName(i)
+    local a, b, c, d = GetShapeshiftFormInfo(i)
+    if type(b) == "string" then return b end
+    local id = type(d) == "number" and d or nil
+    return id and SpellName(id) or nil
+end
+function Macros.WhenChoices()
+    local list = {
+        { value = "stealth", label = "I'm stealthed" },
+        { value = "nostealth", label = "I'm not stealthed" },
+        { value = "harm,nodead", label = "My target is an enemy" },
+        { value = "help,nodead", label = "My target is a friend" },
+        { value = "help,dead", label = "My target is a dead friend" },
+        { value = "combat", label = "I'm in combat" },
+        { value = "nocombat", label = "I'm out of combat" },
+        { value = "mounted", label = "I'm mounted" },
+        { value = "nomounted", label = "I'm not mounted" },
+    }
+    if GetNumShapeshiftForms and GetShapeshiftFormInfo then
+        for i = 1, GetNumShapeshiftForms() or 0 do
+            local name = FormName(i)
+            if name then
+                list[#list + 1] = { value = "form:" .. i, label = "I'm in " .. name }
+                list[#list + 1] = { value = "noform:" .. i, label = "I'm not in " .. name }
+            end
+        end
+    end
+    for _, mod in ipairs({ "Shift", "Ctrl", "Alt" }) do
+        list[#list + 1] = { value = "mod:" .. mod:lower(), label = "I'm holding " .. mod }
+    end
+    return list
+end
+function Macros.WhenLabel(value)
+    for _, choice in ipairs(Macros.WhenChoices()) do if choice.value == value then return choice.label end end
+    return value
+end
+
+-- Adds a rule's own condition to every target group, e.g. "[@mouseover,harm][]" + "stealth".
+local function WithWhen(conditions, when)
+    if not when or when == "" then return conditions end
+    if conditions == "" then return "[" .. when .. "]" end
+    return (conditions:gsub("%[(.-)%]", function(inner)
+        return "[" .. when .. (inner ~= "" and ("," .. inner) or "") .. "]"
+    end))
+end
+
+-- A macro of several spells: "/cast [stealth] Ambush; Sinister Strike". Rules are tried in order and the
+-- first whose "when" fits is cast; a rule without "when" (the last one) is the fallback. A rule is a spell
+-- entry (name, kind, mouseover...) plus "when".
+function Macros.BuildCombo(e)
+    local clauses = {}
+    for _, rule in ipairs(e.rules or {}) do
+        if rule.name then
+            local rank = Macros.EffectiveRank(rule)
+            local spell = rank and string.format("%s(%s %d)", rule.name, RANK or "Rank", rank) or rule.name
+            local conditions = WithWhen(Macros.Conditions(rule), rule.when)
+            clauses[#clauses + 1] = (conditions ~= "" and (conditions .. " ") or "") .. spell
+        end
+    end
+    if #clauses == 0 then return "#showtooltip" end
+    return "#showtooltip\n/cast " .. table.concat(clauses, "; ")
+end
+
+-- Plain-English reading of a combo, e.g. "If I'm stealthed: Ambush. Otherwise: Sinister Strike."
+function Macros.Describe(e)
+    local parts = {}
+    for _, rule in ipairs(e.rules or {}) do
+        if rule.name then
+            local lead = rule.when and ("If " .. Macros.WhenLabel(rule.when) .. ": ") or (#parts > 0 and "Otherwise: " or "Always: ")
+            parts[#parts + 1] = lead .. rule.name .. "."
+        end
+    end
+    return table.concat(parts, " ")
+end
+
 function Macros.Build(e, rank)
+    if e.combo then return Macros.BuildCombo(e) end
     local spell = rank and string.format("%s(%s %d)", e.name, RANK or "Rank", rank) or e.name
     local lines = { "#showtooltip " .. spell }
     if e.stopcasting then lines[#lines + 1] = "/stopcasting" end
     if e.cancelform then lines[#lines + 1] = "/cancelform" end
+    if e.catform then
+        -- Shifting costs the global cooldown, so the first press shifts and the next casts.
+        local formName, form = Macros.CatForm()
+        if formName then lines[#lines + 1] = string.format("/cast [noform:%d] %s", form, formName) end
+    end
     local conditions = Macros.Conditions(e)
     lines[#lines + 1] = "/cast " .. (conditions ~= "" and conditions .. " " or "") .. spell
     return table.concat(lines, "\n")
@@ -253,6 +308,53 @@ function Macros.Add(name)
     local ok, message = Write(e, true)
     Changed()
     return e, not ok and message or nil
+end
+
+-- A new multi-spell macro with two rules to start from: one conditional, one fallback.
+function Macros.AddCombo(title)
+    title = Trim(strtrim(title or ""), 40)
+    if title == "" then title = "New macro" end
+    local macro = NewMacroName(title)
+    if not macro then return nil, "No free macro name." end
+    local e = { combo = true, name = title, macro = macro, rules = { { when = "stealth" }, {} } }
+    local spells = Macros.Spells()
+    spells[#spells + 1] = e
+    table.sort(spells, function(a, b) return a.name < b.name end)
+    local ok, message = Write(e, true)
+    Changed()
+    return e, not ok and message or nil
+end
+
+-- Picks the spell of a rule: its target type and mouseover default are detected like for a single spell.
+function Macros.SetRuleSpell(rule, name)
+    local spell = Macros.Spellbook()[name]
+    rule.name = name
+    rule.kind = Macros.DetectKind(spell and spell.id, name)
+    rule.mouseover = rule.kind ~= "none" or nil
+end
+
+function Macros.Rename(e, text)
+    text = strtrim(text or "")
+    if text == "" then return false, "Enter a name." end
+    if text == e.name then return true end
+    if InCombatLockdown() then return false, "Can't rename in combat." end
+    local old = e.macro
+    local new = Trim(PREFIX .. text, MAX_NAME) == old and old or (function()
+        e.macro = nil
+        local name = NewMacroName(text)
+        e.macro = old
+        return name
+    end)()
+    if not new then return false, "No free macro name." end
+    local index = FindMacro(old)
+    if index and new ~= old and not pcall(EditMacro, index, new, ICON, Try(GetMacroBody, index) or Macros.Build(e)) then
+        return false, "Could not rename the macro."
+    end
+    e.name, e.macro = text, new
+    local spells = Macros.Spells()
+    table.sort(spells, function(a, b) return a.name < b.name end)
+    Changed()
+    return true
 end
 
 function Macros.Remove(e)

@@ -259,9 +259,11 @@ events:SetScript("OnEvent", function(_, event, arg)
         Bags.QueueRefresh()
     elseif event == "UPDATE_BINDINGS" then Bags.RefreshCloseBindings()
     elseif event == "GET_ITEM_INFO_RECEIVED" then
-        Bags.ClearItemCache()
-        Bags.UpdateSearch()
-        Bags.QueueRefresh()
+        -- Fires for every item the client loads (e.g. Auctionator scans): only rebuild for items we were waiting on.
+        if Bags.ItemInfoArrived(arg) then
+            Bags.UpdateSearch()
+            Bags.QueueRefresh()
+        end
     elseif event == "QUEST_LOG_UPDATE" then
         Bags.ClearQuestCache()
         Bags.QueueRefresh()

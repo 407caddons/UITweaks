@@ -194,6 +194,7 @@ function addonTable.ConfigSetup.Widgets(panel, tab, configWindow)
         { key = "lockouts",         label = "Instance Lockouts" },
         { key = "xpRep",            label = "XP / Reputation" },
         { key = "haste",            label = "Haste" },
+        { key = "manaRegen",        label = "Mana Regen (MP5, Forever)" },
         { key = "crit",             label = "Crit Chance" },
         { key = "mastery",          label = "Mastery" },
         { key = "vers",             label = "Versatility" },
@@ -205,7 +206,7 @@ function addonTable.ConfigSetup.Widgets(panel, tab, configWindow)
         { key = "jumps",            label = "Jump Counter" },
     }
 
-    if addonTable.Client and addonTable.Client.isForever then
+    if addonTable.Client then
         local supported={}
         for _,widget in ipairs(widgets) do
             if addonTable.Client.SupportsWidget(widget.key) then supported[#supported+1]=widget end

@@ -14,9 +14,18 @@ Bags.categories = {
     {key = "reagents", name = "Crafting Reagents"},
     {key = "recipes", name = "Recipes"},
     {key = "other", name = "Other"},
+    {key = "keys", name = "Keys"},
 }
 local metadata = {}
+-- Items looked up before the client had their data; only their arrival matters.
+local waiting = {}
 function Bags.ClearItemCache() wipe(metadata) end
+-- True (and drops the stale entry) when itemID was waiting for data.
+function Bags.ItemInfoArrived(id)
+    if not waiting[id] then return false end
+    waiting[id], metadata[id] = nil, nil
+    return true
+end
 local function ItemData(id)
     if metadata[id] then return metadata[id] end
     local name, _, _, _, _, _, _, _, equipLoc, _, _, classID, subclassID, _, _, _, reagent = C_Item.GetItemInfo(id)
@@ -25,7 +34,7 @@ local function ItemData(id)
     local data = {name = name, classID = classID or instantClass, subclassID = subclassID or instantSubclass, equipLoc = equipLoc or instantEquip,
         reagent = reagent, usable = spell ~= nil}
     -- Uncached item data is provisional; GET_ITEM_INFO_RECEIVED triggers a rebuild.
-    if name then metadata[id] = data end
+    if name then metadata[id], waiting[id] = data, nil else waiting[id] = true end
     return data
 end
 function Bags.IsKeystone(info)
@@ -108,6 +117,7 @@ function Bags.Classify(info, quest)
     if quest and (quest.isQuestItem or quest.questID) or data.classID == classes.Questitem then
         return Bags.QuestItemInLog(info, quest, data.name) and "quest" or "questOther", data.name
     end
+    if data.classID == (classes.Key or 13) then return "keys", data.name end
     if info.quality == Enum.ItemQuality.Poor then return "junk", data.name end
     if data.classID == classes.Weapon or data.classID == classes.Armor then return "gear", data.name end
     local misc = Enum.ItemMiscellaneousSubclass or {}
@@ -143,6 +153,17 @@ function Bags.GearItemLevel(info)
 end
 local interface = GetBuildInfo and select(4, GetBuildInfo())
 local isForever = type(interface) == "number" and interface >= 16000 and interface < 17000
+Bags.isForever = isForever
+-- Crafting materials: trade goods, or anything the client flags as a crafting
+-- reagent. Never item class 5 ("Reagent": Arcane Powder, Ankhs, Symbols...),
+-- those are spell components that must stay in the bags.
+function Bags.IsCraftingMaterial(info)
+    if not info or not info.itemID then return false end
+    local data = ItemData(info.itemID)
+    local classes = Enum.ItemClass
+    if data.classID == classes.Reagent then return false end
+    return data.classID == classes.Tradegoods or data.reagent == true
+end
 -- Forever's keyring (Enum.BagIndex.Keyring, -1 there; Retail uses -1 for the bank).
 Bags.keyringID = isForever and Enum.BagIndex.Keyring or nil
 function Bags.InventoryIDs()

@@ -709,51 +709,36 @@ end
 
 -- Rolls Luna made. Greed/transmog on a bind-on-pickup item needs a
 -- confirmation: the game sends CONFIRM_LOOT_ROLL and Blizzard shows its popup.
--- If that popup doesn't appear for a roll Luna made, Luna shows its own (not a
--- StaticPopup: addon-shown StaticPopups taint the shared popup list), so the
+-- If that popup doesn't appear for a roll Luna made, Luna shows its own (Style.Confirm,
+-- not a StaticPopup: addon-shown StaticPopups taint the shared popup list), so the
 -- roll is never left waiting unseen.
-local autoRolled, confirmQueue, confirmDialog = {}, {}, nil
+local autoRolled, confirmQueue, confirmRoll = {}, {}, nil -- confirmRoll: the roll being asked about
 local function AutoRoll(rollID, rollType)
     autoRolled[rollID] = true
     RollOnLoot(rollID, rollType)
 end
 local ROLL_NAMES = {[1] = "Need", [2] = "Greed", [3] = "Disenchant", [4] = "Transmog"}
+local CONFIRM_KEY = "LunaLootRollConfirm"
 local ShowNextConfirm
-local function ConfirmDialog()
-    if confirmDialog then return confirmDialog end
-    local f = CreateFrame("Frame", "LunaLootRollConfirm", UIParent, "BasicFrameTemplateWithInset")
-    f:SetSize(340, 140); f:SetFrameStrata("DIALOG"); f:SetToplevel(true)
-    f:SetPoint("TOP", 0, -135); f:EnableMouse(true); f:Hide()
-    local title = f:CreateFontString(nil, "OVERLAY", "LunaFontHighlight")
-    title:SetPoint("TOP", 0, -5); title:SetText("Luna Auto Greed")
-    f.text = f:CreateFontString(nil, "OVERLAY", "LunaFontHighlight")
-    f.text:SetPoint("TOPLEFT", 16, -34); f.text:SetPoint("TOPRIGHT", -16, -34)
-    local yes = LunaUITweaksAPI.Style.Button(CreateFrame("Button", nil, f, "UIPanelButtonTemplate"))
-    yes:SetSize(90, 24); yes:SetPoint("BOTTOMRIGHT", f, "BOTTOM", -6, 14); yes:SetText(OKAY or "Okay")
-    local no = LunaUITweaksAPI.Style.Button(CreateFrame("Button", nil, f, "UIPanelButtonTemplate"))
-    no:SetSize(90, 24); no:SetPoint("BOTTOMLEFT", f, "BOTTOM", 6, 14); no:SetText(CANCEL or "Cancel")
-    yes:SetScript("OnClick", function()
-        local rollID, rollType = f.rollID, f.rollType
-        f:Hide()
-        if rollID then pcall(ConfirmLootRoll, rollID, rollType) end
-    end)
-    no:SetScript("OnClick", function() f:Hide() end)
-    f:SetScript("OnHide", function(self)
-        self.rollID = nil
-        ShowNextConfirm()
-    end)
-    confirmDialog = f
-    return f
+local function ConfirmAnswered()
+    confirmRoll = nil
+    ShowNextConfirm()
 end
 ShowNextConfirm = function()
-    if confirmDialog and confirmDialog:IsShown() then return end
+    if confirmRoll then return end
     local nextRoll = table.remove(confirmQueue, 1)
     if not nextRoll then return end
-    local f = ConfirmDialog()
+    confirmRoll = nextRoll.rollID
     local link = GetLootRollItemLink(nextRoll.rollID)
-    f.rollID, f.rollType = nextRoll.rollID, nextRoll.rollType
-    f.text:SetText(string.format("%s on %s will bind it to you.", ROLL_NAMES[nextRoll.rollType] or "Rolling", link or "this item"))
-    f:Show()
+    LunaUITweaksAPI.Style.Confirm{ key = CONFIRM_KEY, title = "Luna Auto Greed", accept = OKAY or "Okay", cancel = CANCEL or "Cancel",
+        text = string.format("%s on %s will bind it to you.", ROLL_NAMES[nextRoll.rollType] or "Rolling", link or "this item"),
+        data = nextRoll,
+        onAccept = function(roll)
+            confirmRoll = nil
+            pcall(ConfirmLootRoll, roll.rollID, roll.rollType)
+            ShowNextConfirm()
+        end,
+        onCancel = ConfirmAnswered }
 end
 local function OnConfirmLootRoll(_, rollID, rollType)
     if greedDebug then print("greeddebug: confirm", tostring(rollID), tostring(rollType), "luna roll", tostring(autoRolled[rollID])) end
@@ -771,7 +756,10 @@ local function OnCancelLootRoll(_, rollID)
     for i = #confirmQueue, 1, -1 do
         if confirmQueue[i].rollID == rollID then table.remove(confirmQueue, i) end
     end
-    if confirmDialog and confirmDialog:IsShown() and confirmDialog.rollID == rollID then confirmDialog:Hide() end
+    if confirmRoll == rollID then
+        LunaUITweaksAPI.Style.HideConfirm(CONFIRM_KEY)
+        ConfirmAnswered()
+    end
 end
 
 local function OnStartLootRoll(event, rollID)

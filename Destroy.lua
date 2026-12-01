@@ -296,6 +296,9 @@ local function EvaluateItem(info, bag, slot)
     if classID ~= 2 and classID ~= 4 then return nil end -- weapon/armor only
     if not equipLoc or not EQUIP_SLOTS[equipLoc] then return nil end
 
+    -- Gear marked Favorite or Vendor in Luna Bags is never offered for disenchanting.
+    if LunaUITweaksAPI.BagsMarkOf and LunaUITweaksAPI.BagsMarkOf(bag, slot) then return nil end
+
     if C_Item.IsCosmeticItem and C_Item.IsCosmeticItem(info.hyperlink) then return nil end
 
     if not info.isBound and not UIThingsDB.destroy.includeBoE then return nil end

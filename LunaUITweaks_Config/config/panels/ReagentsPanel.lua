@@ -230,24 +230,16 @@ function addonTable.ConfigSetup.Reagents(panel, tab, configWindow)
             -- Delete button
             local capturedKey = charInfo.key
             row.deleteBtn:SetScript("OnClick", function()
-                StaticPopupDialogs["LUNA_CHAR_REGISTRY_DELETE"] = {
+                LunaUITweaksAPI.Style.Confirm{ key = "LunaCharRegistryDelete", title = "Delete Character Data", accept = "Delete",
                     text = "Delete all addon data for\n|cffffd700" .. capturedKey .. "|r?\n\nThis removes data from Reagents and Warehousing.",
-                    button1 = "Delete",
-                    button2 = "Cancel",
-                    OnAccept = function()
+                    onAccept = function()
                         if addonTable.Core and addonTable.Core.CharacterRegistry then
                             addonTable.Core.CharacterRegistry.Delete(capturedKey)
                         elseif addonTable.Reagents and addonTable.Reagents.DeleteCharacterData then
                             addonTable.Reagents.DeleteCharacterData(capturedKey)
                         end
                         RefreshCharacterList()
-                    end,
-                    timeout = 0,
-                    whileDead = true,
-                    hideOnEscape = true,
-                    preferredIndex = 3,
-                }
-                StaticPopup_Show("LUNA_CHAR_REGISTRY_DELETE")
+                    end }
             end)
 
             row:Show()

@@ -893,11 +893,11 @@ function addonTable.ConfigSetup.Talent(panel, tab, configWindow)
                     confirmText = confirmText .. " (" .. #self.difficulties .. " difficulties)"
                 end
 
-                StaticPopup_Show("LUNA_TALENT_DELETE_GROUP_CONFIRM", confirmText, nil, {
+                addonTable.ConfirmDeleteTalentGroup({
                     instanceID = self.instanceID,
                     zoneKey = self.zoneKey,
                     difficulties = self.difficulties
-                })
+                }, confirmText)
             end)
 
             row:Show()
@@ -1151,7 +1151,7 @@ function addonTable.ConfigSetup.Talent(panel, tab, configWindow)
 
         if isShiftHeld then
             -- Shift-click: clear ALL reminders for ALL classes/specs
-            StaticPopup_Show("LUNA_TALENT_CLEAR_ALL_CONFIRM")
+            addonTable.ConfirmClearAllTalents()
         else
             -- Normal click: clear only current class/spec
             local _, _, classID = UnitClass("player")
@@ -1161,19 +1161,17 @@ function addonTable.ConfigSetup.Talent(panel, tab, configWindow)
                 specID, specName = GetSpecializationInfo(specIndex)
             end
 
-            StaticPopup_Show("LUNA_TALENT_CLEAR_CONFIRM", specName or "Unknown Spec", nil, {
+            addonTable.ConfirmClearSpecTalents({
                 classID = classID,
                 specID = specID
-            })
+            }, specName or "Unknown Spec")
         end
     end)
 
     -- Confirmation dialog for clearing current spec
-    StaticPopupDialogs["LUNA_TALENT_CLEAR_CONFIRM"] = {
-        text = "Are you sure you want to delete ALL talent reminders for %s?",
-        button1 = "Yes",
-        button2 = "No",
-        OnAccept = function(self, data)
+    function addonTable.ConfirmClearSpecTalents(data, specName)
+        LunaUITweaksAPI.Style.Confirm{ key = "LunaTalentClearConfirm", title = "Clear Talent Reminders", accept = "Yes", cancel = "No",
+            text = "Are you sure you want to delete ALL talent reminders for " .. specName .. "?", data = data, onAccept = function(data)
             if LunaUITweaks_TalentReminders and LunaUITweaks_TalentReminders.reminders then
                 for instanceID, reminders in pairs(LunaUITweaks_TalentReminders.reminders) do
                     for diffID, diffReminders in pairs(reminders) do
@@ -1199,19 +1197,14 @@ function addonTable.ConfigSetup.Talent(panel, tab, configWindow)
                     addonTable.Config.RefreshTalentReminderList()
                 end
             end
-        end,
-        timeout = 0,
-        whileDead = true,
-        hideOnEscape = true,
-    }
+        end }
+    end
 
     -- Confirmation dialog for clearing ALL reminders (shift-click)
-    StaticPopupDialogs["LUNA_TALENT_CLEAR_ALL_CONFIRM"] = {
-        text =
-        "Are you sure you want to delete ALL talent reminders for ALL classes and specs?\n\n|cFFFF0000This cannot be undone!|r",
-        button1 = "Delete All",
-        button2 = "Cancel",
-        OnAccept = function(self)
+    function addonTable.ConfirmClearAllTalents()
+        LunaUITweaksAPI.Style.Confirm{ key = "LunaTalentClearAllConfirm", title = "Clear All Talent Reminders", accept = "Delete All",
+            text = "Are you sure you want to delete ALL talent reminders for ALL classes and specs?\n\n|cFFFF0000This cannot be undone!|r",
+            onAccept = function()
             if LunaUITweaks_TalentReminders then
                 LunaUITweaks_TalentReminders.reminders = {}
 
@@ -1221,17 +1214,12 @@ function addonTable.ConfigSetup.Talent(panel, tab, configWindow)
 
                 print("|cFFFFD100LunaUITweaks:|r All talent reminders deleted.")
             end
-        end,
-        timeout = 0,
-        whileDead = true,
-        hideOnEscape = true,
-    }
+        end }
+    end
 
-    StaticPopupDialogs["LUNA_TALENT_DELETE_GROUP_CONFIRM"] = {
-        text = "Delete talent reminder:\n\n%s",
-        button1 = "Delete",
-        button2 = "Cancel",
-        OnAccept = function(self, data)
+    function addonTable.ConfirmDeleteTalentGroup(data, name)
+        LunaUITweaksAPI.Style.Confirm{ key = "LunaTalentDeleteGroupConfirm", title = "Delete Talent Reminder", accept = "Delete",
+            text = "Delete talent reminder:\n\n" .. name, data = data, onAccept = function(data)
             if addonTable.TalentReminder then
                 -- Delete in reverse order of buildIndex to avoid shifting issues
                 -- when multiple difficulties share the same buildIndex
@@ -1252,11 +1240,8 @@ function addonTable.ConfigSetup.Talent(panel, tab, configWindow)
                     addonTable.Config.RefreshTalentReminderList()
                 end
             end
-        end,
-        timeout = 0,
-        whileDead = true,
-        hideOnEscape = true,
-    }
+        end }
+    end
 
     -- Update button states when entering world
     addonTable.EventBus.Register("PLAYER_ENTERING_WORLD", UpdateButtonStates, "TalentPanel")

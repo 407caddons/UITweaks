@@ -14,55 +14,46 @@ table.insert(Widgets.moduleInits, function()
     local function BuildTeleportMap()
         cachedTeleportSpells = {}
         if InCombatLockdown() then return end
-        local numLines = C_SpellBook.GetNumSpellBookSkillLines()
-        for skillLineIdx = 1, numLines do
-            local skillLineInfo = C_SpellBook.GetSpellBookSkillLineInfo(skillLineIdx)
-            if skillLineInfo then
-                local offset = skillLineInfo.itemIndexOffset
-                local numEntries = skillLineInfo.numSpellBookItems
-                for i = offset + 1, offset + numEntries do
-                    local bookItemInfo = C_SpellBook.GetSpellBookItemInfo(i, Enum.SpellBookSpellBank.Player)
-                    if bookItemInfo and bookItemInfo.itemType == Enum.SpellBookItemType.Flyout and bookItemInfo.actionID then
-                        local flyoutID = bookItemInfo.actionID
-                        local flyoutName, _, numSlots = GetFlyoutInfo(flyoutID)
-                        if flyoutName and numSlots and numSlots > 0 then
-                            for slot = 1, numSlots do
-                                local spellID, _, isKnown, spellName = GetFlyoutSlotInfo(flyoutID, slot)
-                                if isKnown and spellName then
-                                    -- Try to match spell destination to dungeon names
-                                    local tooltipData = C_TooltipInfo.GetSpellByID(spellID)
-                                    if tooltipData then
-                                        for _, line in ipairs(tooltipData.lines) do
-                                            local ok, text = pcall(function() return line.leftText end)
-                                            if ok and text and not issecretvalue(text) then
-                                                local dest = text:match("to (.+)%.?")
-                                                if dest then
-                                                    dest = dest:gsub("%.$", "")
-                                                    dest = dest:gsub("^the entrance to ", "")
-                                                    dest = dest:gsub("^entrance to ", "")
-                                                    dest = dest:gsub("^the ", "")
-                                                    cachedTeleportSpells[dest] = spellName
-                                                    -- Also store without "The " prefix/with it
-                                                    if dest:find("^The ") then
-                                                        cachedTeleportSpells[dest:sub(5)] = spellName
-                                                    else
-                                                        cachedTeleportSpells["The " .. dest] = spellName
-                                                    end
-                                                end
-                                            end
+        addonTable.Spellbook.Each(function(_, bookItemInfo)
+        if bookItemInfo and bookItemInfo.itemType == Enum.SpellBookItemType.Flyout and bookItemInfo.actionID then
+            local flyoutID = bookItemInfo.actionID
+            local flyoutName, _, numSlots = GetFlyoutInfo(flyoutID)
+            if flyoutName and numSlots and numSlots > 0 then
+                for slot = 1, numSlots do
+                    local spellID, _, isKnown, spellName = GetFlyoutSlotInfo(flyoutID, slot)
+                    if isKnown and spellName then
+                        -- Try to match spell destination to dungeon names
+                        local tooltipData = C_TooltipInfo.GetSpellByID(spellID)
+                        if tooltipData then
+                            for _, line in ipairs(tooltipData.lines) do
+                                local ok, text = pcall(function() return line.leftText end)
+                                if ok and text and not issecretvalue(text) then
+                                    local dest = text:match("to (.+)%.?")
+                                    if dest then
+                                        dest = dest:gsub("%.$", "")
+                                        dest = dest:gsub("^the entrance to ", "")
+                                        dest = dest:gsub("^entrance to ", "")
+                                        dest = dest:gsub("^the ", "")
+                                        cachedTeleportSpells[dest] = spellName
+                                        -- Also store without "The " prefix/with it
+                                        if dest:find("^The ") then
+                                            cachedTeleportSpells[dest:sub(5)] = spellName
+                                        else
+                                            cachedTeleportSpells["The " .. dest] = spellName
                                         end
                                     end
-                                    -- Also key by spell name parts
-                                    local cleanName = spellName:gsub("^Hero's Path: ", ""):gsub("^Teleport: ", ""):gsub(
-                                        "^Path of ", "")
-                                    cachedTeleportSpells[cleanName] = spellName
                                 end
                             end
                         end
+                        -- Also key by spell name parts
+                        local cleanName = spellName:gsub("^Hero's Path: ", ""):gsub("^Teleport: ", ""):gsub(
+                            "^Path of ", "")
+                        cachedTeleportSpells[cleanName] = spellName
                     end
                 end
             end
         end
+        end, { special = true })
     end
 
     -- Generate name variants for matching (handles mega dungeon wing names, prefixes, etc.)

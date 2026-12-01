@@ -3,7 +3,8 @@
 -- character of that class) seeded with its class buff. Each entry is for "self"
 -- (Mage Armor), "group" (Thorns, Arcane Intellect) or "tanks" (assigned tank role;
 -- everyone when no tank is assigned). Pets are never checked. A buff counts by
--- name, so any rank matches; casts go by name, so the highest known rank is used.
+-- name, so any rank matches; casts go by name, so the highest known rank is used,
+-- except on Forever for a member too low level for it (see CastFor).
 -- A buff with less than groupBuffsRefresh minutes left counts as missing.
 -- One row per member: an icon per missing buff (click to cast it on them) and the
 -- name (click to cast their first missing buff). Rows are secure buttons, so the
@@ -97,6 +98,55 @@ local function Known(id)
     if C_Spell and C_Spell.GetSpellInfo then return C_Spell.GetSpellInfo(name) ~= nil end
     return GetSpellInfo(name) ~= nil
 end
+
+-- WoW Forever (spell ranks): a buff can't go on a target more than 10 levels
+-- below the rank's spell level ("Target is too low level"), so the list casts
+-- the highest known rank the member can take. Ranks come from the spellbook
+-- (Spell Macros' scan), cached until the spells change. If the client can't
+-- say a rank's level, a "too low level" failure from a list click lowers the
+-- rank for that member instead.
+local HAS_RANKS = addon.Client and addon.Client.isForever
+local rankCache -- [name] = { { rank, level }, ... } highest rank first
+local lowCap = {} -- [guid .. "\0" .. name] = { rank = highest they can take, level = their level then }
+local function LevelLearned(id)
+    local level = C_Spell and C_Spell.GetSpellLevelLearned and C_Spell.GetSpellLevelLearned(id)
+    if level == nil and GetSpellLevelLearned then level = GetSpellLevelLearned(id) end
+    return type(level) == "number" and level > 0 and level or nil
+end
+local function Ranks(name)
+    if not rankCache then
+        rankCache = {}
+        local book = addon.SpellMacros and addon.SpellMacros.Spellbook() or {}
+        for spellName, spell in pairs(book) do
+            local list = {}
+            for rank, id in pairs(spell.ids or {}) do list[#list + 1] = { rank = rank, level = LevelLearned(id) } end
+            table.sort(list, function(a, b) return a.rank > b.rank end)
+            if #list > 1 then rankCache[spellName] = list end
+        end
+    end
+    return rankCache[name]
+end
+local function RankText(name, rank) return string.format("%s(%s %d)", name, RANK or "Rank", rank) end
+
+-- What to cast on a member: "Name(Rank N)" when they're too low for your
+-- highest rank, else the plain name (highest rank).
+local function CastFor(name, unit)
+    if not HAS_RANKS or not unit then return name end
+    local ranks = Ranks(name)
+    if not ranks then return name end
+    local level = UnitLevel(unit)
+    if not QoL.Public(level) or type(level) ~= "number" or level <= 0 then return name end
+    local guid = addon.Secret.SafeUnitGUID and addon.Secret.SafeUnitGUID(unit)
+    local seen = guid and lowCap[guid .. "\0" .. name]
+    local cap = seen and level <= seen.level and seen.rank -- levelling up lifts it
+    for i, r in ipairs(ranks) do
+        if (not cap or r.rank <= cap) and (not r.level or r.level - 10 <= level) then
+            return i == 1 and name or RankText(name, r.rank)
+        end
+    end
+    return RankText(name, ranks[#ranks].rank)
+end
+Buffs.CastFor = CastFor
 
 local function PlayerClass()
     local _, class = UnitClass("player")
@@ -303,8 +353,11 @@ local function AurasReadable()
     return true
 end
 
-local function SetCast(button, spell, unit)
-    spell = spell or nil
+-- name is the buff; the button casts CastFor(name, unit), maybe a lower rank.
+local function SetCast(button, name, unit)
+    name = name or nil
+    local spell = name and CastFor(name, unit)
+    button.buffName = name
     button:SetAttribute("type", spell and "spell" or nil)
     button:SetAttribute("spell", spell)
     button:SetAttribute("unit", spell and unit or nil)
@@ -312,8 +365,11 @@ end
 
 -- Remembers which buff a list click is casting on whom; see OnCastSucceeded.
 local function NoteClick(self)
-    local spell, unit = self:GetAttribute("spell"), self:GetAttribute("unit")
-    if spell and unit then clicked = { unit = unit, spell = spell, at = GetTime() } end
+    local cast, unit = self:GetAttribute("spell"), self:GetAttribute("unit")
+    if cast and unit then
+        local guid = addon.Secret.SafeUnitGUID and addon.Secret.SafeUnitGUID(unit)
+        clicked = { unit = unit, spell = self.buffName or cast, cast = cast, guid = guid, at = GetTime() }
+    end
 end
 Buffs.NoteClick = NoteClick
 
@@ -321,6 +377,8 @@ local function IconTooltip(self)
     if not self.spell then return end
     GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
     GameTooltip:SetText(self.spell)
+    local cast = self:GetAttribute("spell")
+    if cast and cast ~= self.spell then GameTooltip:AddLine("Casts " .. cast .. " (too low level for your highest rank)", 1, .82, 0, true) end
     if self.who then GameTooltip:AddLine("Click to cast on " .. self.who, 1, 1, 1) end
     GameTooltip:Show()
 end
@@ -411,6 +469,24 @@ local function OnCastSucceeded(_, _, _, spellID)
 end
 Buffs.OnCastSucceeded = OnCastSucceeded
 
+-- "Target is too low level" after a list click: next time, one rank lower.
+local function OnError(_, _, message)
+    if not HAS_RANKS or not clicked or not clicked.guid or GetTime() - clicked.at > CAST_GRACE then return end
+    if not QoL.Public(message) or message ~= SPELL_FAILED_LOWLEVEL then return end
+    local ranks = Ranks(clicked.spell)
+    local tried = tonumber(clicked.cast:match("(%d+)%)$")) or (ranks and ranks[1].rank)
+    local level = UnitLevel(clicked.unit)
+    if tried and tried > 1 and QoL.Public(level) and type(level) == "number" then
+        lowCap[clicked.guid .. "\0" .. clicked.spell] = { rank = tried - 1, level = level }
+    end
+    clicked = nil
+    Refresh()
+end
+Buffs.OnError = OnError
+local function OnSpellsChanged()
+    rankCache = nil
+end
+
 local ticker
 function Buffs.UpdateSettings()
     local db = QoL.Settings()
@@ -426,12 +502,18 @@ function Buffs.UpdateSettings()
         end
         -- Aura changes on other members: a light poll beats listening to every UNIT_AURA.
         addon.EventBus.RegisterUnitEvent("UNIT_SPELLCAST_SUCCEEDED", "player", OnCastSucceeded, "GroupBuffs")
+        if HAS_RANKS then
+            addon.EventBus.Register("UI_ERROR_MESSAGE", OnError, "GroupBuffs")
+            addon.EventBus.Register("SPELLS_CHANGED", OnSpellsChanged, "GroupBuffs")
+        end
         if not ticker then ticker = C_Timer.NewTicker(2, Refresh) end
     else
         for _, event in ipairs({ "GROUP_ROSTER_UPDATE", "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED", "PLAYER_ENTERING_WORLD" }) do
             addon.EventBus.Unregister(event, Refresh)
         end
         addon.EventBus.Unregister("UNIT_SPELLCAST_SUCCEEDED", OnCastSucceeded)
+        addon.EventBus.Unregister("UI_ERROR_MESSAGE", OnError)
+        addon.EventBus.Unregister("SPELLS_CHANGED", OnSpellsChanged)
         if ticker then
             ticker:Cancel()
             ticker = nil

@@ -28,6 +28,7 @@ All WoW/Blizzard Lua APIs used across this addon, documented with caveats, secre
 | [class-color.md](class-color.md) | Class Colors | `C_ClassColor.GetClassColor` |
 | [pvp.md](pvp.md) | PvP & War Mode | `C_PvP.IsWarModeDesired`, `C_PvP.GetWarModeRewardBonus` |
 | [encounter-journal.md](encounter-journal.md) | Encounter Journal | `EJ_GetNumTiers`, `EJ_GetInstanceByIndex` |
+| [mail.md](mail.md) | Mail (Inbox) | `GetInboxNumItems`, `GetInboxHeaderInfo`, `GetInboxItem`, `TakeInboxItem`, `C_Mail.IsCommandPending` |
 | [blizzard-frames.md](blizzard-frames.md) | Blizzard Global Frames | `UIParent`, `GameTooltip`, `ChatFrame1`, `AlertFrame` |
 | [globals-misc.md](globals-misc.md) | Miscellaneous Globals | `GetMoney`, `SetCVar`, `IsShiftKeyDown`, `StaticPopupDialogs` |
 

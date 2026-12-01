@@ -238,23 +238,14 @@ function addonTable.ConfigSetup.QuestReminder(panel, tab, configWindow)
     clearAllBtn:SetNormalFontObject("LunaFontNormal")
     clearAllBtn:SetHighlightFontObject("LunaFontHighlight")
     clearAllBtn:SetScript("OnClick", function()
-        StaticPopup_Show("LUNA_QUEST_REMINDER_CLEAR_ALL")
+        LunaUITweaksAPI.Style.Confirm{ key = "LunaQuestReminderClearAll", title = "Clear All", accept = "Clear All",
+            text = "Remove ALL tracked repeatable quests?\n\n|cFFAAAAAAThis is useful at expansion boundaries when old quests are no longer relevant.|r",
+            onAccept = function()
+                if addonTable.QuestReminder and addonTable.QuestReminder.ClearAll then
+                    addonTable.QuestReminder.ClearAll()
+                end
+            end }
     end)
-
-    StaticPopupDialogs["LUNA_QUEST_REMINDER_CLEAR_ALL"] = {
-        text =
-        "Remove ALL tracked repeatable quests?\n\n|cFFAAAAAAAAThis is useful at expansion boundaries when old quests are no longer relevant.|r",
-        button1 = "Clear All",
-        button2 = "Cancel",
-        OnAccept = function()
-            if addonTable.QuestReminder and addonTable.QuestReminder.ClearAll then
-                addonTable.QuestReminder.ClearAll()
-            end
-        end,
-        timeout = 0,
-        whileDead = true,
-        hideOnEscape = true,
-    }
 
     -- Quest count label
     local questCountLabel = panel:CreateFontString(nil, "OVERLAY", "LunaFontNormalSmall")

@@ -137,3 +137,5 @@ local function SellVendorItems()
     Next()
 end
 LunaUITweaksAPI.BagsSellVendorItems = SellVendorItems
+-- "favorite", "vendor" or nil (used by Destroy to leave marked gear alone).
+LunaUITweaksAPI.BagsMarkOf = Bags.MarkOf

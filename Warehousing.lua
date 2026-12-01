@@ -8,14 +8,6 @@ local Helpers = addonTable.ConfigHelpers
 -- Constants
 local SCAN_DELAY = 0.5
 local autoBuyConfirmText = ""
-StaticPopupDialogs["LUNA_WAREHOUSING_AUTOBUY_CONFIRM"] = {
-    text = "%s",
-    button1 = "Buy",
-    button2 = "Skip",
-    timeout = 0,
-    whileDead = false,
-    hideOnEscape = true,
-}
 local NUM_BAG_SLOTS = NUM_BAG_SLOTS or 4
 local REAGENT_BAG_SLOT = Enum and Enum.BagIndex and Enum.BagIndex.ReagentBag or 5
 local MAX_ATTACHMENTS = ATTACHMENTS_MAX_SEND or 12
@@ -1393,9 +1385,9 @@ local function RunAutoBuy()
     end
 
     if totalCost > (UIThingsDB.warehousing.confirmAbove or 100) * 10000 then
-        StaticPopupDialogs["LUNA_WAREHOUSING_AUTOBUY_CONFIRM"].OnAccept = DoPurchases
-        StaticPopup_Show("LUNA_WAREHOUSING_AUTOBUY_CONFIRM",
-            "Auto-buy " .. #purchases .. " item type(s) for up to " .. addonTable.Core.FormatMoney(totalCost) .. "?")
+        LunaUITweaksAPI.Style.Confirm{ key = "LunaWarehousingAutoBuyConfirm", title = "Warehousing", accept = "Buy", cancel = "Skip",
+            text = "Auto-buy " .. #purchases .. " item type(s) for up to " .. addonTable.Core.FormatMoney(totalCost) .. "?",
+            onAccept = DoPurchases }
     else
         DoPurchases()
     end
@@ -1552,7 +1544,7 @@ end
 local function OnMerchantClosed()
     atMerchant = false
     merchantSession = merchantSession + 1
-    StaticPopup_Hide("LUNA_WAREHOUSING_AUTOBUY_CONFIRM")
+    LunaUITweaksAPI.Style.HideConfirm("LunaWarehousingAutoBuyConfirm")
 end
 
 --------------------------------------------------------------

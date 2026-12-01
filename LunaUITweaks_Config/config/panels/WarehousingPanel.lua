@@ -8,12 +8,10 @@ local Helpers = addonTable.ConfigHelpers
 addonTable.WarehousingTooltipItemID = nil
 
 -- Warehousing-specific reset: wipes UIThingsDB.warehousing AND tracked item list
-if not StaticPopupDialogs["LUNA_RESET_WAREHOUSING_CONFIRM"] then
-    StaticPopupDialogs["LUNA_RESET_WAREHOUSING_CONFIRM"] = {
+local function ConfirmReset()
+    LunaUITweaksAPI.Style.Confirm{ key = "LunaResetWarehousingConfirm", title = "Reset Warehousing", accept = "Reset & Reload",
         text = "Reset Warehousing settings to defaults?\n\nThis will also clear all tracked items and reload the UI.",
-        button1 = "Reset & Reload",
-        button2 = "Cancel",
-        OnAccept = function()
+        onAccept = function()
             local defaults = addonTable and addonTable.Core and addonTable.Core.DEFAULTS
             if defaults and defaults.warehousing and UIThingsDB and UIThingsDB.warehousing then
                 wipe(UIThingsDB.warehousing)
@@ -34,11 +32,7 @@ if not StaticPopupDialogs["LUNA_RESET_WAREHOUSING_CONFIRM"] then
                 wipe(LunaUITweaks_WarehousingData)
             end
             ReloadUI()
-        end,
-        timeout = 0,
-        whileDead = true,
-        hideOnEscape = true,
-    }
+        end }
 end
 
 function addonTable.ConfigSetup.Warehousing(panel, tab, configWindow)
@@ -48,7 +42,7 @@ function addonTable.ConfigSetup.Warehousing(panel, tab, configWindow)
     resetBtn:SetPoint("TOPRIGHT", panel, "TOPRIGHT", -36, -6)
     resetBtn:SetText("Reset Defaults")
     resetBtn:SetScript("OnClick", function()
-        StaticPopup_Show("LUNA_RESET_WAREHOUSING_CONFIRM")
+        ConfirmReset()
     end)
 
     -- Panel Title

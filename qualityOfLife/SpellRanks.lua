@@ -14,45 +14,16 @@ local BAR_BUTTONS = { "ActionButton", "MultiBarBottomLeftButton", "MultiBarBotto
 local overlays = {}
 local pending, announce, refreshQueued = false, false, false
 
-local function SpellName(id)
-    if C_Spell and C_Spell.GetSpellName then return C_Spell.GetSpellName(id) end
-    return (GetSpellInfo(id))
-end
-local function RankOf(id)
-    local text = C_Spell and C_Spell.GetSpellSubtext and C_Spell.GetSpellSubtext(id)
-    if not text and GetSpellSubtext then text = GetSpellSubtext(id) end
-    return type(text) == "string" and tonumber(text:match("(%d+)")) or nil
-end
+local SpellName, RankOf = addon.Spellbook.Name, addon.Spellbook.Rank
 
 -- Highest known rank per spell name, from the spellbook. Covers both the
 -- modern C_SpellBook API and the classic tab/index API.
 local function KnownRanks()
     local best = {}
-    local function Consider(id)
-        if not id then return end
+    addon.Spellbook.Each(function(id)
         local name, rank = SpellName(id), RankOf(id)
         if name and rank and (not best[name] or rank > best[name].rank) then best[name] = { rank = rank, id = id } end
-    end
-    if C_SpellBook and C_SpellBook.GetNumSpellBookSkillLines and C_SpellBook.GetSpellBookItemInfo then
-        local bank = Enum.SpellBookSpellBank and Enum.SpellBookSpellBank.Player or 0
-        for line = 1, C_SpellBook.GetNumSpellBookSkillLines() do
-            local info = C_SpellBook.GetSpellBookSkillLineInfo(line)
-            if info then
-                for i = info.itemIndexOffset + 1, info.itemIndexOffset + info.numSpellBookItems do
-                    local item = C_SpellBook.GetSpellBookItemInfo(i, bank)
-                    if item and not item.isPassive and not item.isOffSpec then Consider(item.spellID or item.actionID) end
-                end
-            end
-        end
-    elseif GetNumSpellTabs and GetSpellTabInfo and GetSpellBookItemInfo then
-        for tab = 1, GetNumSpellTabs() do
-            local _, _, offset, count = GetSpellTabInfo(tab)
-            for i = offset + 1, offset + count do
-                local kind, id = GetSpellBookItemInfo(i, BOOKTYPE_SPELL or "spell")
-                if kind == "SPELL" then Consider(id) end
-            end
-        end
-    end
+    end)
     return best
 end
 

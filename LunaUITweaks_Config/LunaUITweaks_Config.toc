@@ -2,7 +2,7 @@
 ## Title: |cff00ff96Luna's UI Tweaks|r - Config
 ## Notes: Load-on-demand configuration UI for Luna's UI Tweaks
 ## Author: 407c
-## Version: 1.39.0
+## Version: 1.40.0
 ## Dependencies: LunaUITweaks
 ## LoadOnDemand: 1
 ## X-Part-Of: LunaUITweaks
@@ -44,4 +44,5 @@ config\panels\CompactGroupFinderPanel.lua
 config\panels\CustomEncounterTimersPanel.lua
 config\panels\EncounterBarsPanel.lua
 config\ConfigMain.lua
+config\LayoutCheck.lua
 Config.lua

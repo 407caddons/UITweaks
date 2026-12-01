@@ -348,6 +348,16 @@ local function NewView(name, parent, isBank)
         view.accountTab = ProxyButton(view, "Warband Bank", 14, -40, 135, FollowBlizzard)
         view.characterTab = ProxyButton(view, "Bank", 159, -40, 100, FollowBlizzard)
         view.deposit = Button(view, "Deposit Warbound", 269, -40, 160, function() Bags.DepositWarbound() end)
+        if Bags.isForever then
+            view.depositMats = Button(view, "Deposit Mats", 269, -40, 160, function() Bags.DepositMaterials() end)
+            view.depositMats:SetScript("OnEnter", function(self)
+                GameTooltip:SetOwner(self, "ANCHOR_TOP")
+                GameTooltip:SetText("Deposit crafting materials")
+                GameTooltip:AddLine("Moves every crafting material in your bags into the bank. Favorites, vendor items and spell components stay.", 1, 1, 1, true)
+                GameTooltip:Show()
+            end)
+            view.depositMats:SetScript("OnLeave", GameTooltip_Hide)
+        end
     end
     view:HookScript("OnShow", function(self)
         Bags.QueueRefresh()

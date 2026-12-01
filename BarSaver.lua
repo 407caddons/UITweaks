@@ -178,42 +178,22 @@ function Saver.Restore(snap, full)
 end
 
 -- Login, reload and spec switches -------------------------------------------
--- Luna's own dialog, not a StaticPopup: addon-shown StaticPopups taint
--- Blizzard's shared popup list.
-local dialog
+-- Luna's own dialog (Style.Confirm), not a StaticPopup: addon-shown StaticPopups
+-- taint Blizzard's shared popup list. Ignore, Escape or closing: keep the current
+-- bars and save them.
 local function Prompt(count, snap)
-    if not dialog then
-        local f = CreateFrame("Frame", "LunaBarSaverPrompt", UIParent, "BasicFrameTemplateWithInset")
-        f:SetSize(340, 140); f:SetFrameStrata("DIALOG"); f:SetToplevel(true)
-        f:SetPoint("TOP", 0, -135); f:EnableMouse(true); f:Hide()
-        local title = f:CreateFontString(nil, "OVERLAY", "LunaFontHighlight")
-        title:SetPoint("TOP", 0, -5); title:SetText("Action Bar Saver")
-        f.text = f:CreateFontString(nil, "OVERLAY", "LunaFontHighlight")
-        f.text:SetPoint("TOPLEFT", 16, -34); f.text:SetPoint("TOPRIGHT", -16, -34)
-        local yes = LunaUITweaksAPI.Style.Button(CreateFrame("Button", nil, f, "UIPanelButtonTemplate"))
-        yes:SetSize(90, 24); yes:SetPoint("BOTTOMRIGHT", f, "BOTTOM", -6, 14); yes:SetText("Restore")
-        local no = LunaUITweaksAPI.Style.Button(CreateFrame("Button", nil, f, "UIPanelButtonTemplate"))
-        no:SetSize(90, 24); no:SetPoint("BOTTOMLEFT", f, "BOTTOM", 6, 14); no:SetText("Ignore")
-        yes:SetScript("OnClick", function()
-            f.answered = true
-            f:Hide()
+    LunaUITweaksAPI.Style.Confirm{ key = "LunaBarSaverPrompt", title = "Action Bar Saver", accept = "Restore", cancel = "Ignore",
+        text = string.format("%d action bar slot%s saved for this spec %s now empty.\n\nPut them back?",
+            count, count == 1 and "" or "s", count == 1 and "is" or "are"),
+        data = snap,
+        onAccept = function(s)
             prompting, settling = false, false
-            if not Saver.Restore(f.snap, false) then checkAfterCombat = true end
-        end)
-        -- Ignore, Escape or closing: keep the current bars and save them.
-        f:SetScript("OnHide", function()
-            if f.answered then return end
+            if not Saver.Restore(s, false) then checkAfterCombat = true end
+        end,
+        onCancel = function()
             prompting, settling = false, false
             Saver.Save(false)
-        end)
-        no:SetScript("OnClick", function() f:Hide() end)
-        tinsert(UISpecialFrames, "LunaBarSaverPrompt")
-        dialog = f
-    end
-    dialog.snap, dialog.answered = snap, false
-    dialog.text:SetText(string.format("%d action bar slot%s saved for this spec %s now empty.\n\nPut them back?",
-        count, count == 1 and "" or "s", count == 1 and "is" or "are"))
-    dialog:Show()
+        end }
 end
 Saver.Prompt = Prompt
 

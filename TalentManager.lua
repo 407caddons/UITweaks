@@ -504,24 +504,24 @@ local function SetRowAsBuild(row, reminder, instanceID, diffID, zoneKey, buildIn
     row.updateBtn:Show()
     row.updateBtn:SetScript("OnClick", function(self)
         local d = self:GetParent().buildData
-        StaticPopup_Show("LUNA_TALENTMGR_UPDATE_CONFIRM", d.reminder.name or "this build", nil, {
+        TalentManager.ConfirmUpdate({
             instanceID = d.instanceID,
             diffID = d.diffID,
             zoneKey = d.zoneKey,
             buildIndex = d.buildIndex,
             reminder = d.reminder,
-        })
+        }, d.reminder.name or "this build")
     end)
 
     row.deleteBtn:Show()
     row.deleteBtn:SetScript("OnClick", function(self)
         local d = self:GetParent().buildData
-        StaticPopup_Show("LUNA_TALENTMGR_DELETE_CONFIRM", d.reminder.name or "this build", nil, {
+        TalentManager.ConfirmDelete({
             instanceID = d.instanceID,
             diffID = d.diffID,
             zoneKey = d.zoneKey,
             buildIndex = d.buildIndex,
-        })
+        }, d.reminder.name or "this build")
     end)
 
     row.loadBtn:Show()
@@ -1895,11 +1895,10 @@ end
 -- Delete Confirmation
 -- ============================================================
 
-StaticPopupDialogs["LUNA_TALENTMGR_DELETE_CONFIRM"] = {
-    text = "Delete talent build:\n\n%s",
-    button1 = "Delete",
-    button2 = "Cancel",
-    OnAccept = function(self, data)
+-- Luna's own dialog (not a StaticPopup, which taints Blizzard's popup list).
+function TalentManager.ConfirmDelete(data, name)
+    LunaUITweaksAPI.Style.Confirm{ key = "LunaTalentMgrDeleteConfirm", title = "Delete Build", accept = "Delete",
+        text = "Delete talent build:\n\n" .. name, data = data, onAccept = function(data)
         if addonTable.TalentReminder and addonTable.TalentReminder.DeleteReminder then
             addonTable.TalentReminder.DeleteReminder(data.instanceID, data.diffID, data.zoneKey, data.buildIndex)
         end
@@ -1909,17 +1908,12 @@ StaticPopupDialogs["LUNA_TALENTMGR_DELETE_CONFIRM"] = {
         if addonTable.Config and addonTable.Config.RefreshTalentReminderList then
             addonTable.Config.RefreshTalentReminderList()
         end
-    end,
-    timeout = 0,
-    whileDead = true,
-    hideOnEscape = true,
-}
+    end }
+end
 
-StaticPopupDialogs["LUNA_TALENTMGR_UPDATE_CONFIRM"] = {
-    text = "Update talent build with your current talents?\n\n%s",
-    button1 = "Update",
-    button2 = "Cancel",
-    OnAccept = function(self, data)
+function TalentManager.ConfirmUpdate(data, name)
+    LunaUITweaksAPI.Style.Confirm{ key = "LunaTalentMgrUpdateConfirm", title = "Update Build", accept = "Update",
+        text = "Update talent build with your current talents?\n\n" .. name, data = data, onAccept = function(data)
         if not addonTable.TalentReminder or not addonTable.TalentReminder.CreateSnapshot then
             Log("TalentManager", "TalentReminder module not available", LogLevel.ERROR)
             return
@@ -1945,11 +1939,8 @@ StaticPopupDialogs["LUNA_TALENTMGR_UPDATE_CONFIRM"] = {
         if addonTable.Config and addonTable.Config.RefreshTalentReminderList then
             addonTable.Config.RefreshTalentReminderList()
         end
-    end,
-    timeout = 0,
-    whileDead = true,
-    hideOnEscape = true,
-}
+    end }
+end
 
 -- ============================================================
 -- Settings Update

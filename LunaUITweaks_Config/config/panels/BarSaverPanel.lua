@@ -76,19 +76,17 @@ function addon.ConfigSetup.BarSaver(panel, navButton)
         Status(message, ok)
         Refresh()
     end)
-    StaticPopupDialogs["LUNA_BAR_SAVER_RESTORE_ALL"] = {
-        text = "Make your action bars match this snapshot? Slots holding something else are replaced and slots that were empty are cleared.",
-        button1 = YES, button2 = NO,
-        OnAccept = function(_, snap)
-            local ok, message = Saver.Restore(snap, true)
-            Status(message, ok)
-            Refresh()
-        end,
-        timeout = 0, whileDead = true, hideOnEscape = true, preferredIndex = 3,
-    }
     Button("Restore all", 330, -330, 120, function()
         local snap = Chosen()
-        if snap then StaticPopup_Show("LUNA_BAR_SAVER_RESTORE_ALL", nil, nil, snap) end
+        if snap then
+            LunaUITweaksAPI.Style.Confirm{ key = "LunaBarSaverRestoreAll", title = "Restore All", accept = YES, cancel = NO,
+                text = "Make your action bars match this snapshot? Slots holding something else are replaced and slots that were empty are cleared.",
+                data = snap, onAccept = function(s)
+                    local ok, message = Saver.Restore(s, true)
+                    Status(message, ok)
+                    Refresh()
+                end }
+        end
     end)
     local diff = Label("", 20, -366, 600)
 

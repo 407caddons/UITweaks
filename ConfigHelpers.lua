@@ -158,25 +158,14 @@ function Helpers.CreateResetButton(panel, dbKey, label)
     btn:SetText(label or "Reset Defaults")
 
     btn:SetScript("OnClick", function()
-        StaticPopup_Show("LUNA_RESET_MODULE_CONFIRM", pageResetNames[dbKey] or dbKey, nil, dbKey)
+        LunaUITweaksAPI.Style.Confirm{ key = "LunaResetModuleConfirm", title = "Reset Settings", accept = "Reset & Reload",
+            text = string.format("Reset '%s' settings to defaults?\n\nThis will reload the UI.", pageResetNames[dbKey] or dbKey),
+            data = dbKey, onAccept = function(key)
+                if Helpers.ResetPageSettings(key) then ReloadUI() end
+            end }
     end)
 
     return btn
-end
-
--- Static popup for per-module reset confirmation (registered once)
-if not StaticPopupDialogs["LUNA_RESET_MODULE_CONFIRM"] then
-    StaticPopupDialogs["LUNA_RESET_MODULE_CONFIRM"] = {
-        text = "Reset '%s' settings to defaults?\n\nThis will reload the UI.",
-        button1 = "Reset & Reload",
-        button2 = "Cancel",
-        OnAccept = function(self, data)
-            if Helpers.ResetPageSettings(data) then ReloadUI() end
-        end,
-        timeout = 0,
-        whileDead = true,
-        hideOnEscape = true,
-    }
 end
 
 --- Helper: Create a "Reset All" button (for AddonVersions panel).
@@ -189,26 +178,15 @@ function Helpers.CreateResetAllButton(panel)
     btn:SetText("Reset All")
 
     btn:SetScript("OnClick", function()
-        StaticPopup_Show("LUNA_RESET_ALL_CONFIRM")
+        LunaUITweaksAPI.Style.Confirm{ key = "LunaResetAllConfirm", title = "Reset All Settings", accept = "Reset All & Reload",
+            text = "Reset ALL LunaUITweaks settings to defaults?\n\nThis will reload the UI.",
+            onAccept = function()
+                UIThingsDB = nil
+                ReloadUI()
+            end }
     end)
 
     return btn
-end
-
--- Static popup for full reset (registered once)
-if not StaticPopupDialogs["LUNA_RESET_ALL_CONFIRM"] then
-    StaticPopupDialogs["LUNA_RESET_ALL_CONFIRM"] = {
-        text = "Reset ALL LunaUITweaks settings to defaults?\n\nThis will reload the UI.",
-        button1 = "Reset All & Reload",
-        button2 = "Cancel",
-        OnAccept = function(self, data)
-            UIThingsDB = nil
-            ReloadUI()
-        end,
-        timeout = 0,
-        whileDead = true,
-        hideOnEscape = true,
-    }
 end
 
 --- Helper: Create Section Header

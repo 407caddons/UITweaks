@@ -401,12 +401,26 @@ local function RecordKill(encounterID, encounterName)
     ShowKillToast(boss.name, elapsed, fight, improved)
 end
 
+-- Keeps the run's lastSeen fresh (so a /reload resumes it) only while in an instance.
+local seenTicker
+local function SetSeenTicker(on)
+    if on and not seenTicker then
+        seenTicker = C_Timer.NewTicker(60, function()
+            if active and run then run.lastSeen = GetServerTime() end
+        end)
+    elseif not on and seenTicker then
+        seenTicker:Cancel()
+        seenTicker = nil
+    end
+end
+
 local function Refresh()
     local db = DB()
-    if not db or not db.enabled then Update(); return end
+    if not db or not db.enabled then SetSeenTicker(false); Update(); return end
     local instanceName, instanceType, difficultyID, _, _, _, _, instanceID = GetInstanceInfo()
     if instanceType ~= "party" and instanceType ~= "raid" then
         active, run, loadedFor = false, nil, nil
+        SetSeenTicker(false)
         Update()
         return
     end
@@ -422,6 +436,7 @@ local function Refresh()
     end
     run.name = instanceName
     active = true
+    SetSeenTicker(true)
     local token = instanceID .. ":" .. difficultyID
     if loadedFor ~= token or #bosses == 0 then
         loadedFor = token
@@ -463,9 +478,6 @@ local function OnLogin()
     for _, event in ipairs({ "PLAYER_ENTERING_WORLD", "ZONE_CHANGED_NEW_AREA", "ENCOUNTER_START", "ENCOUNTER_END", "BOSS_KILL", "UPDATE_INSTANCE_INFO" }) do
         addonTable.EventBus.Register(event, OnEvent, "DungeonProgress")
     end
-    C_Timer.NewTicker(60, function()
-        if active and run then run.lastSeen = GetServerTime() end
-    end)
     DelayedRefresh()
 end
 addonTable.EventBus.Register("PLAYER_LOGIN", OnLogin, "DungeonProgress")

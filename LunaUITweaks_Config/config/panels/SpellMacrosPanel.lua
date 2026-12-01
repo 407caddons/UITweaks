@@ -22,6 +22,7 @@ function addon.ConfigSetup.SpellMacros(panel)
     local selected, loading, rows = nil, false, {}
     local book = {}
     local Refresh
+    local pickTarget -- set while the spell menu is choosing a rule's spell; nil = adding a single-spell macro
 
     local function Label(parent, text, x, y, width, font)
         local f = parent:CreateFontString(nil, "OVERLAY", font or "LunaFontHighlightSmall")
@@ -47,6 +48,7 @@ function addon.ConfigSetup.SpellMacros(panel)
         20, -46, 620)
 
     local status = Label(panel, "", 250, -98, 400)
+    local ShowCombo -- defined with the multi-spell editor below
     local function Status(message, ok)
         status:SetText(message or "")
         status:SetTextColor(ok and .4 or 1, ok and 1 or .35, .4)
@@ -76,10 +78,11 @@ function addon.ConfigSetup.SpellMacros(panel)
                 local info = UIDropDownMenu_CreateInfo()
                 info.text = name
                 info.icon = Macros.Icon(book[name] and book[name].id)
-                info.checked = added[name]
-                info.disabled = added[name]
+                info.checked = not pickTarget and added[name]
+                info.disabled = not pickTarget and added[name]
                 info.func = function()
                     CloseDropDownMenus()
+                    if pickTarget then return pickTarget(name) end
                     local e, message = Macros.Add(name)
                     if e then selected = e end
                     Refresh()
@@ -89,9 +92,16 @@ function addon.ConfigSetup.SpellMacros(panel)
             end
         end
     end, "MENU")
-    Button(panel, "Add spell", 20, -94, 120, function(self)
+    Button(panel, "Add spell", 20, -94, 105, function(self)
+        pickTarget = nil
         book = Macros.Spellbook()
         ToggleDropDownMenu(1, nil, menu, self, 0, 0)
+    end)
+    Button(panel, "New macro", 132, -94, 105, function()
+        local e, message = Macros.AddCombo("New macro")
+        if e then selected = e end
+        Refresh()
+        Status(message or "Pick a spell for each rule.", not message)
     end)
 
     -- Spell list.
@@ -175,7 +185,8 @@ function addon.ConfigSetup.SpellMacros(panel)
     Label(editor, "Extras", 0, -282 + dy, 300, "LunaFontNormal")
     Check("stopcasting", "/stopcasting first (interrupts)", 0, -300 + dy)
     Check("cancelform", "Leave form first", 200, -300 + dy)
-    Check("locked", "Keep my edits (Luna stops updating this macro)", 0, -324 + dy)
+    Check("locked", "Keep my edits", 0, -324 + dy)
+    Check("catform", "Shift into Cat Form first", 200, -324 + dy)
 
     Label(editor, "Macro text", 0, -356 + dy, 300, "LunaFontNormal")
     local previewBg = editor:CreateTexture(nil, "BACKGROUND")
@@ -185,22 +196,20 @@ function addon.ConfigSetup.SpellMacros(panel)
     local preview = Label(editor, "", 6, -378 + dy, 388)
     preview:SetTextColor(.9, .94, .97)
 
-    StaticPopupDialogs["LUNA_SPELL_MACRO_REMOVE"] = {
-        text = "Remove %s and delete its macro?",
-        button1 = YES, button2 = NO,
-        OnAccept = function(_, e)
-            local ok, message = Macros.Remove(e)
-            if ok and selected == e then selected = nil end
-            Refresh()
-            Status(message or "Removed.", ok)
-        end,
-        timeout = 0, whileDead = true, hideOnEscape = true, preferredIndex = 3,
-    }
     Button(editor, "Pick up", 0, -460 + dy, 100, function()
         if selected then Macros.Pickup(selected) end
     end)
     Button(editor, "Remove", 110, -460 + dy, 100, function()
-        if selected then StaticPopup_Show("LUNA_SPELL_MACRO_REMOVE", selected.name, nil, selected) end
+        if selected then
+            LunaUITweaksAPI.Style.Confirm{ key = "LunaSpellMacroRemove", title = "Remove Macro", accept = YES, cancel = NO,
+                text = "Remove " .. tostring(selected.name) .. " and delete its macro?",
+                data = selected, onAccept = function(e)
+                    local ok, message = Macros.Remove(e)
+                    if ok and selected == e then selected = nil end
+                    Refresh()
+                    Status(message or "Removed.", ok)
+                end }
+        end
     end)
 
     slider:SetScript("OnValueChanged", function(self, value)
@@ -218,9 +227,186 @@ function addon.ConfigSetup.SpellMacros(panel)
         b.Text:SetTextColor(on and 1 or .48, on and 1 or .53, on and 1 or .59)
     end
 
-    local function ShowEditor(e)
-        editor:SetShown(e ~= nil)
+    -- Multi-spell macro editor: a short list of rules, "When <situation> cast <spell>"; the first rule
+    -- that fits is cast and the last row ("Otherwise") is the fallback.
+    local MAX_RULES = 6
+    local combo = CreateFrame("Frame", nil, panel)
+    combo:SetPoint("TOPLEFT", 250, -128)
+    combo:SetPoint("BOTTOMRIGHT", -36, 20)
+    combo:Hide()
+    local comboSel
+    Label(combo, "Macro name", 0, 0, 120, "LunaFontNormal")
+    local nameBox = CreateFrame("EditBox", nil, combo, "InputBoxTemplate")
+    nameBox:SetPoint("TOPLEFT", 6, -22)
+    nameBox:SetSize(200, 24)
+    nameBox:SetAutoFocus(false)
+    nameBox:SetMaxLetters(14)
+    local comboInfo = Label(combo, "", 220, -27, 200)
+    local function ApplyCombo()
+        if not comboSel then return end
+        local ok, message = Macros.Update(comboSel)
+        Status(message or "Macro updated.", ok)
+    end
+    nameBox:SetScript("OnEnterPressed", function(self)
+        self:ClearFocus()
+        if comboSel and self:GetText() ~= comboSel.name then
+            local ok, message = Macros.Rename(comboSel, self:GetText())
+            Status(message or "Renamed.", ok)
+            Refresh()
+        end
+    end)
+    nameBox:SetScript("OnEscapePressed", function(self) self:ClearFocus(); if comboSel then self:SetText(comboSel.name) end end)
+    Label(combo, "The first rule that fits is cast. Harmful and helpful spells try your mouseover first, then your target.", 0, -56, 420)
+
+    local ruleRows = {}
+    local function RuleRow(i)
+        local row = ruleRows[i]
+        if row then return row end
+        row = CreateFrame("Frame", nil, combo)
+        row:SetSize(420, 30)
+        row:SetPoint("TOPLEFT", 0, -96 - (i - 1) * 34)
+        row.when = CreateFrame("Frame", nil, row, "UIDropDownMenuTemplate")
+        row.when:SetPoint("TOPLEFT", -16, -2)
+        UIDropDownMenu_SetWidth(row.when, 150)
+        UIDropDownMenu_Initialize(row.when, function()
+            for _, choice in ipairs(Macros.WhenChoices()) do
+                local item = UIDropDownMenu_CreateInfo()
+                item.text = choice.label
+                item.checked = row.rule and row.rule.when == choice.value
+                item.func = function()
+                    if not row.rule then return end
+                    row.rule.when = choice.value
+                    UIDropDownMenu_SetText(row.when, choice.label)
+                    ApplyCombo()
+                    Refresh()
+                end
+                UIDropDownMenu_AddButton(item)
+            end
+        end)
+        row.otherwise = Label(row, "Otherwise", 4, -8, 150)
+        row.otherwise:SetTextColor(.35, .9, .76)
+        row.cast = Label(row, "cast", 168, -8, 30)
+        row.spell = Button(row, "", 200, -3, 130, function(self)
+            pickTarget = function(name)
+                if not row.rule then return end
+                Macros.SetRuleSpell(row.rule, name)
+                ApplyCombo()
+                Refresh()
+            end
+            book = Macros.Spellbook()
+            ToggleDropDownMenu(1, nil, menu, self, 0, 0)
+        end)
+        row.up = Button(row, "^", 336, -3, 24, function()
+            local rules = comboSel and comboSel.rules
+            if not rules or i < 2 or i >= #rules then return end
+            rules[i - 1], rules[i] = rules[i], rules[i - 1]
+            ApplyCombo()
+            Refresh()
+        end)
+        row.down = Button(row, "v", 362, -3, 24, function()
+            local rules = comboSel and comboSel.rules
+            if not rules or i >= #rules - 1 then return end
+            rules[i + 1], rules[i] = rules[i], rules[i + 1]
+            ApplyCombo()
+            Refresh()
+        end)
+        row.remove = Button(row, "X", 388, -3, 24, function()
+            local rules = comboSel and comboSel.rules
+            if not rules then return end
+            if i == #rules then
+                rules[i] = {} -- the fallback row stays; it just loses its spell
+            else
+                table.remove(rules, i)
+            end
+            ApplyCombo()
+            Refresh()
+        end)
+        row.spell:GetFontString():SetWordWrap(false)
+        ruleRows[i] = row
+        return row
+    end
+
+    local addRule = Button(combo, "+ Add a rule", 0, 0, 110, function()
+        local rules = comboSel and comboSel.rules
+        if not rules or #rules >= MAX_RULES then return end
+        table.insert(rules, #rules, { when = "nostealth" })
+        ApplyCombo()
+        Refresh()
+    end)
+    local summary = Label(combo, "", 0, 0, 420)
+    summary:SetTextColor(.35, .9, .76)
+    local comboPreviewBg = combo:CreateTexture(nil, "BACKGROUND")
+    comboPreviewBg:SetColorTexture(.045, .065, .085, 1)
+    local comboPreview = Label(combo, "", 6, 0, 388)
+    comboPreview:SetTextColor(.9, .94, .97)
+    local counter = Label(combo, "", 0, 0, 200)
+    local pick = Button(combo, "Pick up", 0, 0, 100, function()
+        if comboSel then Macros.Pickup(comboSel) end
+    end)
+    local remove = Button(combo, "Remove", 110, 0, 100, function()
+        if not comboSel then return end
+        LunaUITweaksAPI.Style.Confirm{ key = "LunaSpellMacroRemove", title = "Remove Macro", accept = YES, cancel = NO,
+            text = "Remove " .. tostring(comboSel.name) .. " and delete its macro?",
+            data = comboSel, onAccept = function(e)
+                local ok, message = Macros.Remove(e)
+                if ok and selected == e then selected = nil end
+                Refresh()
+                Status(message or "Removed.", ok)
+            end }
+    end)
+
+    ShowCombo = function(e)
+        comboSel = e
+        combo:SetShown(e ~= nil)
         if not e then return end
+        if not nameBox:HasFocus() then nameBox:SetText(e.name) end
+        local state = Macros.Exists(e) and "|cff66ff66ready|r" or "|cffff6666missing|r"
+        comboInfo:SetText(e.macro .. " - " .. state)
+        local rules = e.rules or {}
+        for i = 1, MAX_RULES do
+            local rule = rules[i]
+            local row = RuleRow(i)
+            row.rule = rule
+            row:SetShown(rule ~= nil)
+            if rule then
+                local last = i == #rules
+                row.when:SetShown(not last)
+                row.otherwise:SetShown(last)
+                if not last then UIDropDownMenu_SetText(row.when, Macros.WhenLabel(rule.when) or "When...") end
+                row.spell:SetText(rule.name or (last and "(nothing)" or "Choose spell"))
+                row.up:SetEnabled(i > 1 and not last)
+                row.down:SetEnabled(i < #rules - 1)
+                row.remove:SetEnabled(not (last and not rule.name))
+            end
+        end
+        local below = -96 - #rules * 34
+        addRule:ClearAllPoints()
+        addRule:SetPoint("TOPLEFT", combo, "TOPLEFT", 0, below)
+        addRule:SetEnabled(#rules < MAX_RULES)
+        summary:ClearAllPoints()
+        summary:SetPoint("TOPLEFT", combo, "TOPLEFT", 0, below - 36)
+        summary:SetText(Macros.Describe(e))
+        comboPreviewBg:ClearAllPoints()
+        comboPreviewBg:SetPoint("TOPLEFT", combo, "TOPLEFT", 0, below - 76)
+        comboPreviewBg:SetSize(400, 64)
+        comboPreview:ClearAllPoints()
+        comboPreview:SetPoint("TOPLEFT", combo, "TOPLEFT", 6, below - 82)
+        local body = Macros.Build(e)
+        comboPreview:SetText(body)
+        counter:ClearAllPoints()
+        counter:SetPoint("TOPLEFT", combo, "TOPLEFT", 0, below - 146)
+        counter:SetText(string.format("%d / 255 characters", #body))
+        counter:SetTextColor(#body > 255 and 1 or .7, #body > 255 and .3 or .7, #body > 255 and .3 or .7)
+        pick:ClearAllPoints()
+        pick:SetPoint("TOPLEFT", combo, "TOPLEFT", 0, below - 168)
+        remove:ClearAllPoints()
+        remove:SetPoint("TOPLEFT", combo, "TOPLEFT", 110, below - 168)
+    end
+
+    local function ShowEditor(e)
+        editor:SetShown(e ~= nil and not e.combo)
+        ShowCombo(e and e.combo and e or nil)
+        if not e or e.combo then return end
         loading = true
         local spell = book[e.name]
         icon:SetTexture(Macros.Icon(spell and spell.id))
@@ -266,6 +452,7 @@ function addon.ConfigSetup.SpellMacros(panel)
         SetEnabled("pet", kind == "help" and not ground)
         SetEnabled("self", kind == "help" and not ground)
         SetEnabled("dead", (kind == "help" or kind == "both") and not ground)
+        checks.catform:SetShown(Macros.CatForm() ~= nil or e.catform)
         checks.cancelform:SetShown((GetNumShapeshiftForms and GetNumShapeshiftForms() or 0) > 0 or e.cancelform)
         for key, b in pairs(checks) do
             if key ~= "instanceMax" then b:SetChecked(e[key]) end
@@ -301,10 +488,17 @@ function addon.ConfigSetup.SpellMacros(panel)
         row.entry = e
         row:SetPoint("TOPLEFT", 0, -(index - 1) * 26)
         local spell = book[e.name]
-        row.icon:SetTexture(Macros.Icon(spell and spell.id))
-        local rank = e.rank and (" |cffaaaaaaR" .. e.rank .. "|r") or ""
-        row.text:SetText(e.name .. rank)
-        if spell then row.text:SetTextColor(1, 1, 1) else row.text:SetTextColor(1, .4, .4) end
+        if e.combo then
+            local first = e.rules and e.rules[1] and e.rules[1].name and book[e.rules[1].name]
+            row.icon:SetTexture(Macros.Icon(first and first.id))
+            row.text:SetText(e.name .. " |cffaaaaaa(" .. #(e.rules or {}) .. ")|r")
+            row.text:SetTextColor(1, 1, 1)
+        else
+            row.icon:SetTexture(Macros.Icon(spell and spell.id))
+            local rank = e.rank and (" |cffaaaaaaR" .. e.rank .. "|r") or ""
+            row.text:SetText(e.name .. rank)
+            if spell then row.text:SetTextColor(1, 1, 1) else row.text:SetTextColor(1, .4, .4) end
+        end
         if selected == e then row.bg:SetColorTexture(.35, .9, .76, .25) else row.bg:SetColorTexture(.11, .16, .19, 1) end
         row:Show()
     end

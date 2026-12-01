@@ -37,7 +37,9 @@ Severity: **High** = likely user-visible or taint risk · **Medium** = worth fix
 
 ## Medium
 
-### 4. [NEW] Other runtime StaticPopups (taint)
+### 4. [FIXED 2026-11-29] Other runtime StaticPopups (taint)
+**Done:** new `Style.Confirm` / `Style.HideConfirm` (`utils/Style.lua`, test `tests/style_confirm_regressions.lua`): one Luna frame per key on FULLSCREEN_DIALOG strata. Every StaticPopup is gone: `/rl`, the Bags refund warning, Warehousing auto-buy (closes with the merchant), TalentManager update/delete, and all config confirmations (resets, import, Spell Macro remove, Bar Saver restore all, Reagents character delete, Quest Reminder clear all, Talent panel clears). Left on purpose: the read-only `hooksecurefunc("StaticPopup_Show")` and `StaticPopup_Visible` reads in Misc/Loot, and `StaticPopup_Hide("PARTY_INVITE")` in Misc (no other way to dismiss the invite). The original list:
+
 Only the runtime (non-config) ones matter most:
 
 | Where | Popup | Client |
@@ -56,8 +58,8 @@ Config-window confirmations (`ConfigHelpers.lua:161,192`, Quest Reminder, Talent
   - **Assertions that followed old code:** the cursor checkbox label; `marker.tex.atlas` (the icon moved to a child texture).
   - **Removed:** the item 268297 gold-bag assertions. By choice, only the Payout (246585) is whitelisted for auto-open.
 
-### 6. [NEW] Forever code from today that is only unit-tested, not tried in-game
-Verify these on Forever:
+### 6. [FIXED 2026-11-29] Forever code from today that is only unit-tested, not tried in-game
+**Verified on Forever by the user:** everything below works except the auto-greed confirm for items that become soulbound, which is still open (see below). The original list:
 - **Spell Macros** (`SpellMacros.lua`):
   - character macro limit assumed `MAX_CHARACTER_MACROS or 30`;
   - `EditMacro(index, name, icon, body)` signature;
@@ -67,13 +69,15 @@ Verify these on Forever:
 - **Bar Saver** (`BarSaver.lua`):
   - spec-switch detection needs `ACTIVE_TALENT_GROUP_CHANGED` or `PLAYER_SPECIALIZATION_CHANGED` on Forever;
   - stance/form bar slots (73-120) unverified.
-- **Loot confirm fallback** (`Loot.lua` `OnConfirmLootRoll`).
+- **Loot confirm fallback** (`Loot.lua` `OnConfirmLootRoll`): **STILL OPEN** — auto-greed on an item that will become soulbound does not auto-confirm on Forever. Come back to this.
 - **Layout Mode H/V** (`LayoutMode.lua` `Center`): companion nudge functions receive fractional pixels (Action Bars stores them as is).
 
-### 7. [NEW] Debug/diagnostic slash commands in shipping code
+### 7. [FIXED 2026-11-29] Debug/diagnostic slash commands in shipping code
+**Done:** removed `/lunacastdebug` (and its handler state), `/lunatankdebug` (debug rows, ticker and dump), `/luitautoopen`, and CastBar's debug tick frame. Kept: `/greeddebug` (needed for the open Loot confirm), `/sw debug` (explains missing nameplates), `/luit debug`, Action Bars diagnostics, the `CASTBAR_DEBUG` compile-time flag (off). The original note:
 `/lunacastdebug` (`EncounterBars.lua:23`, plus `CastBar.lua:129` `debugTickFrame`), `/lunatankdebug` (`TankDebuffs.lua:73`), `/luitautoopen`. Fine to keep as diagnostics, but group them under `/luit debug …` and list them in `/luit help` so they're discoverable and obviously not features.
 
-### 8. [NEW] Always-on `C_Timer.NewTicker`s that could be `Core.NewTicker` or event-driven
+### 8. [FIXED 2026-11-29] Always-on `C_Timer.NewTicker`s that could be `Core.NewTicker` or event-driven
+**Done:** `DungeonProgress` now runs its 60 s `lastSeen` ticker only while inside a dungeon/raid (stopped on leaving or when disabled). Checked and left as is: `Combat.lua` (5 s / 10 s) are created only while their setting is on and cancelled when it is turned off; `Coordinates`, `widgets/Hearthstone` and `GroupBuffs` cancel when their feature is disabled. The original note:
 - `DungeonProgress.lua:466`: a 60 s ticker runs for the whole session even outside instances. Start it on entering an instance and cancel it on leaving.
 - `Combat.lua:238` (5 s combat-log check) and `Combat.lua:278` (10 s weapon-buff check): already gated by settings. Moving them to `Core.NewTicker` matches the convention.
 - `Coordinates.lua:790`, `widgets/Hearthstone.lua:190`, `qualityOfLife/GroupBuffs.lua:429`: check that each is cancelled when its feature or widget is disabled. They appear to be, but they aren't all symmetric.
@@ -82,13 +86,15 @@ Verify these on Forever:
 
 ## Low / readability
 
-1. **[NEW] Three copies of spellbook scanning:** `qualityOfLife/SpellRanks.lua` `KnownRanks`, `SpellMacros.lua` `Scan`, `widgets/Teleports.lua` `ScanSpellbookForTeleports`. Each handles the `C_SpellBook` vs classic tab APIs separately. A shared `utils/Spellbook.lua` (`Each(fn)`, `RankOf`, `KnownRanks`) would mean the next Forever API quirk is fixed once.
-2. **[NEW] Three copies of the "Luna dialog":** `DamageMeter.lua` reset prompt, `Loot.lua` `LunaLootRollConfirm`, `BarSaver.lua` prompt. They're near-identical `BasicFrameTemplateWithInset` frames. A `Style.Dialog{title, text, accept, cancel, onAccept}` helper would make "no StaticPopups" easy to follow everywhere (Medium #4).
+1. **[FIXED 2026-11-29] Three copies of spellbook scanning:** now `utils/Spellbook.lua` (`Each`, `Name`, `Rank`, `Try`; test `tests/spellbook_regressions.lua`), used by `SpellMacros`, `SpellRanks`, `Teleports` and `Keystone`. Original note: `qualityOfLife/SpellRanks.lua` `KnownRanks`, `SpellMacros.lua` `Scan`, `widgets/Teleports.lua` `ScanSpellbookForTeleports`. Each handles the `C_SpellBook` vs classic tab APIs separately. A shared `utils/Spellbook.lua` (`Each(fn)`, `RankOf`, `KnownRanks`) would mean the next Forever API quirk is fixed once.
+2. **[FIXED 2026-11-29] Three copies of the "Luna dialog":** the DamageMeter reset prompt, the Loot roll confirm and the BarSaver prompt now use `Style.Confirm` too (same behaviour, same global frame names). Earlier note: `Style.Confirm` now exists and all the old StaticPopups use it; the three older copies below (`DamageMeter`, `Loot` `LunaLootRollConfirm`, `BarSaver` prompt) are not yet converted. Original note: `DamageMeter.lua` reset prompt, `Loot.lua` `LunaLootRollConfirm`, `BarSaver.lua` prompt. They're near-identical `BasicFrameTemplateWithInset` frames. A `Style.Dialog{title, text, accept, cancel, onAccept}` helper would make "no StaticPopups" easy to follow everywhere (Medium #4).
 3. **[NEW] Small duplicated helpers:** `Try`/pcall wrappers, `SpellName`/`RankOf`, and `Valid(event)` (`C_EventUtils.IsEventValid`) appear in several new files. They belong in `SharedHelpers.lua` or `utils/`.
 4. **[NEW] Very large files:**
    - `TalentManager.lua` (2043 lines), `TalentReminder.lua` (1775), `Warehousing.lua` (1638): all Retail-only, so lower priority.
    - `Combat.lua` (1439) and `CastBar.lua` (1344): shared with Forever. Each holds several features (timer, reminders, combat log, consumables; player/target bars, GCD, ticks) that would split cleanly.
 5. **[NEW] `Loot.lua` mixes toasts, auto-greed, the bind-confirm fallback and bonus-roll confirm in one file.** Moving the roll handling to `LootRolls.lua` (next to `LootRollResponses.lua`) would make the taint-sensitive part easier to audit.
+
+6. **[FIXED 2026-11-28] "List beside a Blizzard frame" copies:** `MailItems.lua` and `VendorList.lua` shared anchoring, row building, scrolling and close handling (including the walk-away bug). Both now use `utils/SideList.lua`.
 
 ---
 
@@ -107,3 +113,25 @@ No real leaks were found.
 ## Retail notes
 - Secret-value handling (`utils/Secret.lua`) is used consistently in the files checked.
 - `NameplateColors.lua:224` registers `UNIT_THREAT_SITUATION_UPDATE` on the shared bus rather than through `RegisterUnitEvent`. It's coalesced to one refresh per frame, so the cost is low, but it receives the event for every unit.
+
+---
+
+# Follow-up review — 2026-11-29 (Mail/Vendor lists, SideList, Style.Confirm, Forever deposit, Bags item-info change, Destroy marks)
+
+No crashes or taint paths found in the new code; the suite passes (58/58). New findings, most important first.
+
+## Medium
+1. **[FIXED 2026-11-29] Vendor Items buys with one click and no safeguard (`VendorList.lua` `List.Buy`).** This was requested (it skips Blizzard's confirmations), but it applies equally to a 5,000 g mount or an item with an expensive currency cost: one stray click buys it. Now that `Style.Confirm` exists, ask first above a threshold (e.g. price over a setting, any extended cost, or a non-stackable item over N gold) and keep one-click for cheap items. **Done:** `vendor.itemListConfirm` (gold, default 1, edit box on the Vendor page); anything priced above it asks through `Style.Confirm`, the dialog closes with the vendor, and the slot is re-checked on accept. Extended-currency-only items (no gold price) still buy on click.
+2. **[NEW] Item marks may not work on Forever, which Deposit Mats and Destroy rely on (`Bags.ItemKey`, `Marks.lua`).** Marks are keyed by `C_Item.GetItemGUID` through `ItemLocation`; if Forever lacks either, `ItemKey` returns nil, `MarkOf` is nil, and favorites/vendor items are *not* protected from Deposit Mats or Destroy there. Check on Forever that marking an item and then running Deposit Mats leaves it alone; if not, fall back to a bag/slot + item ID key for the session.
+3. **[NEW] Forever "Deposit Mats" has never run against a real bank.** It uses `C_Container.UseContainerItem` with the bank open, one item per 0.2 s, and judges success by whether the slot emptied (three failures in a row = bank full). Unverified: that Forever's bank accepts this, that a partially merged stack counts as moved, and that the button shows (it is shown whenever `Bags.isForever`).
+4. **[NEW] The new Luna confirmation dialogs are only unit-tested for `Style.Confirm` itself.** The converted callers (config resets, import, Talent panel clears, Spell Macro remove, Bar Saver restore all, Reagents delete, Quest Reminder clear all, TalentManager update/delete, `/rl`) have no test and were not run in-game; they are Retail paths. Try each once.
+
+## Low
+5. **[FIXED 2026-11-29] Three older Luna dialogs still duplicate `Style.Confirm` (`DamageMeter` reset prompt, `Loot` `LunaLootRollConfirm`, `BarSaver` prompt).** Not urgent; convert when touching them (Loot's has Forever-specific behaviour to keep).
+6. **[NEW] `Warehousing.lua:10` `autoBuyConfirmText` is now unused** (left from the StaticPopup text). Remove.
+7. **[NEW] `TalentManager.lua:1767` assigns to a `for` loop variable (`nodeID = tonumber(nodeID) or nodeID`).** Valid in WoW's Lua 5.1, but Lua 5.4 refuses to compile the file, which hides TalentManager from the syntax check used on every other file. Use a new local.
+8. **[NEW] `Bags` item-info `waiting` set (`Model.lua`) only shrinks when the item's data arrives.** An item the server never answers stays in it for the session. Harmless (a few ids), noted for completeness.
+9. **[NEW] `Bags` open/close still re-renders on every `BAG_UPDATE_DELAYED`;** the Auctionator flicker came from `GET_ITEM_INFO_RECEIVED` (fixed) but a scan that also triggers frequent bag events would still rebuild every 80 ms. A longer debounce for item-info-driven refreshes remains optional.
+
+## Still open from the earlier review
+Consolidation items #1 (shared `utils/Spellbook.lua`), #3 (small shared helpers), #4 (very large files), #5 (split `Loot.lua`), the Forever greed confirm for soulbound items, and the in-game check of Mail Items, Vendor Items, Spawn Watch `/sw <name>`, Deposit Mats and the converted dialogs.

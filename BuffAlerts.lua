@@ -30,7 +30,8 @@ BuffAlerts.SOUND_PRESETS = {
 -- name here when a new file is added; it appears as a preset labelled "Luna: ...".
 BuffAlerts.BUNDLED_SOUNDS = {
     "buff", "drop", "stacks", "dodge", "fury", "lance", "shield",
-    "lets_go", "oh_no", "go", "1", "2", "3", "4", "5", "nova", "blink"
+    "lets_go", "oh_no", "go", "1", "2", "3", "4", "5", "nova", "blink",
+    "damage", "chemo_naan", "heat"
 }
 for _, name in ipairs(BuffAlerts.BUNDLED_SOUNDS) do
     local label = name:gsub("_", " "):gsub("^%l", string.upper):gsub(" %l", string.upper)

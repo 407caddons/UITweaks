@@ -477,6 +477,8 @@ local function OnEvent(self, event, ...)
                 bagWarningPos = { point = "TOP", x = 0, y = -200 },
                 -- Shift-click (unstackable) / Alt-click merchant items to buy several
                 bulkBuy = true,
+                itemList = true, -- list beside the vendor window, known recipes hidden (VendorList.lua)
+                itemListConfirm = 1, -- gold: the list asks before buying anything dearer
             },
             loot = {
                 enabled = false,
@@ -592,6 +594,7 @@ local function OnEvent(self, event, ...)
                 spellRanks = true, -- Forever only (qualityOfLife/SpellRanks.lua)
                 talentPoints = true, talentPointsPos = {point="TOP",x=0,y=-160},
                 groupBuffs = true, groupBuffsPos = {point="CENTER",x=-300,y=150}, groupBuffsRefresh = 5,
+                mailItems = true, -- mailbox item list (qualityOfLife/MailItems.lua)
                 movement = true, movementTts = true, movementVoice = 0,
                 timeSpiral = true, gateway = true, battleRes = true,
                 alertFontSize = 24,
@@ -605,6 +608,7 @@ local function OnEvent(self, event, ...)
                 enabled = false, combatOnly = true, outputChannel = "Master",
                 rules = {}, discovered = {},
             },
+            castProcs = { enabled = false, outputChannel = "Master", rules = {} },
             buffAlerts = {
                 enabled = true,
                 outputChannel = "master",
@@ -788,6 +792,7 @@ local function OnEvent(self, event, ...)
                 lockouts = { enabled = false, point = "CENTER", x = 0, y = -560, condition = "always" },
                 xpRep = { enabled = false, point = "CENTER", x = 0, y = -560, condition = "always" },
                 haste = { enabled = false, point = "CENTER", x = 0, y = -580, condition = "always" },
+                manaRegen = { enabled = false, point = "CENTER", x = 0, y = -740, condition = "always" },
                 crit = { enabled = false, point = "CENTER", x = 0, y = -600, condition = "always" },
                 mastery = { enabled = false, point = "CENTER", x = 0, y = -620, condition = "always" },
                 vers = { enabled = false, point = "CENTER", x = 0, y = -640, condition = "always" },

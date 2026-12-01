@@ -128,51 +128,40 @@ local function ScanSpellbookForTeleports()
     local groups = {}
     local ungrouped = {}
     local seen = {}
-    local numLines = C_SpellBook.GetNumSpellBookSkillLines()
-    for skillLineIdx = 1, numLines do
-        local skillLineInfo = C_SpellBook.GetSpellBookSkillLineInfo(skillLineIdx)
-        if skillLineInfo then
-            local offset = skillLineInfo.itemIndexOffset
-            local numEntries = skillLineInfo.numSpellBookItems
-            for i = offset + 1, offset + numEntries do
-                local bookItemInfo = C_SpellBook.GetSpellBookItemInfo(i, Enum.SpellBookSpellBank.Player)
-                if bookItemInfo then
-                    if bookItemInfo.itemType == Enum.SpellBookItemType.Flyout and bookItemInfo.actionID then
-                        local flyoutID = bookItemInfo.actionID
-                        local flyoutName, flyoutDesc, numSlots, isKnownFlyout = GetFlyoutInfo(flyoutID)
-                        if flyoutName and (flyoutName:find("Teleport") or flyoutName:find("Dungeon") or flyoutName:find("Path")) then
-                            local groupSpells = {}
-                            if numSlots and numSlots > 0 then
-                                for slot = 1, numSlots do
-                                    local spellID, overrideSpellID, isKnown, spellName = GetFlyoutSlotInfo(flyoutID, slot)
-                                    if isKnown and spellName and not hardcodedSpells[spellName] and not seen[spellName] then
-                                        seen[spellName] = true
-                                        table.insert(groupSpells, spellName)
-                                    end
-                                end
-                            end
-                            if #groupSpells > 0 then
-                                table.insert(groups, { name = flyoutName, spells = groupSpells })
-                            end
+    addonTable.Spellbook.Each(function(_, bookItemInfo)
+        if bookItemInfo.itemType == Enum.SpellBookItemType.Flyout and bookItemInfo.actionID then
+            local flyoutID = bookItemInfo.actionID
+            local flyoutName, flyoutDesc, numSlots, isKnownFlyout = GetFlyoutInfo(flyoutID)
+            if flyoutName and (flyoutName:find("Teleport") or flyoutName:find("Dungeon") or flyoutName:find("Path")) then
+                local groupSpells = {}
+                if numSlots and numSlots > 0 then
+                    for slot = 1, numSlots do
+                        local spellID, overrideSpellID, isKnown, spellName = GetFlyoutSlotInfo(flyoutID, slot)
+                        if isKnown and spellName and not hardcodedSpells[spellName] and not seen[spellName] then
+                            seen[spellName] = true
+                            table.insert(groupSpells, spellName)
                         end
-                    elseif bookItemInfo.spellID then
-                        local spellInfo = C_Spell.GetSpellInfo(bookItemInfo.spellID)
-                        if spellInfo and spellInfo.name then
-                            local name = spellInfo.name
-                            if not hardcodedSpells[name] and not seen[name] then
-                                if name:find("^Teleport:") or name:find("^Ancient Teleport:") or name:find("^Portal:") or name:find("^Path of ") or name:find("^Hero's Path:") then
-                                    if IsPlayerSpell(bookItemInfo.spellID) then
-                                        seen[name] = true
-                                        table.insert(ungrouped, name)
-                                    end
-                                end
-                            end
+                    end
+                end
+                if #groupSpells > 0 then
+                    table.insert(groups, { name = flyoutName, spells = groupSpells })
+                end
+            end
+        elseif bookItemInfo.spellID then
+            local spellInfo = C_Spell.GetSpellInfo(bookItemInfo.spellID)
+            if spellInfo and spellInfo.name then
+                local name = spellInfo.name
+                if not hardcodedSpells[name] and not seen[name] then
+                    if name:find("^Teleport:") or name:find("^Ancient Teleport:") or name:find("^Portal:") or name:find("^Path of ") or name:find("^Hero's Path:") then
+                        if IsPlayerSpell(bookItemInfo.spellID) then
+                            seen[name] = true
+                            table.insert(ungrouped, name)
                         end
                     end
                 end
             end
         end
-    end
+    end, { special = true })
     cachedScanGroups = groups
     cachedScanUngrouped = ungrouped
     return groups, ungrouped

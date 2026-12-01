@@ -541,7 +541,19 @@ function addonTable.ConfigSetup.AddonVersions(panel, tab, configWindow)
             if data.version then desc = desc .. " (from v" .. data.version .. ")" end
 
             if #skipped>0 then desc=desc.."\n\nSkipped: "..table.concat(skipped,", ") end
-            StaticPopup_Show("LUNA_IMPORT_CONFIRM", desc, nil, { data = data, frame = f })
+            LunaUITweaksAPI.Style.Confirm{ key = "LunaImportConfirm", title = "Import Settings", accept = "Import & Reload",
+                text = "Import " .. desc .. "?\n\nThis will overwrite your current settings and /reload the UI.",
+                data = { data = data, frame = f }, onAccept = function(popupData)
+                    local count, err=ApplyImportData(popupData.data)
+                    if not count then
+                        print("|cffff0000LunaUITweaks import:|r "..err)
+                        return
+                    end
+                    if popupData.frame then
+                        popupData.frame:Hide()
+                    end
+                    ReloadUI()
+                end }
         end)
 
         -- Cancel button
@@ -555,29 +567,6 @@ function addonTable.ConfigSetup.AddonVersions(panel, tab, configWindow)
 
         f:Show()
     end
-
-    StaticPopupDialogs["LUNA_IMPORT_CONFIRM"] = {
-        text = "Import %s?\n\nThis will overwrite your current settings and /reload the UI.",
-        button1 = "Import & Reload",
-        button2 = "Cancel",
-        OnAccept = function(self, popupData)
-            local count, err=ApplyImportData(popupData.data)
-            if not count then
-                print("|cffff0000LunaUITweaks import:|r "..err)
-                return
-            end
-            if popupData.frame then
-                popupData.frame:Hide()
-            end
-            ReloadUI()
-        end,
-        OnCancel = function(self, popupData)
-            -- Do nothing
-        end,
-        timeout = 0,
-        whileDead = true,
-        hideOnEscape = true,
-    }
 
     -- Refresh button
     local refreshBtn = CreateFrame("Button", nil, panel, "UIPanelButtonTemplate")

@@ -87,8 +87,9 @@ function Setup.GeneralConvenience(panel, y)
         Check("spellRanks", "Outline bar spells below your highest known rank and list them in chat at login/reload", y - 355)
     end
     Check("talentPoints", "Show a reminder while you have unspent talent points (out of combat; move it in Layout Mode)", y - 385)
-    Check("groupBuffs", "List group members missing your buffs (out of combat; click an icon to cast; move it in Layout Mode)", y - 415)
-    Setup.GroupBuffList(panel, y - 450, Label, Slider)
+    Check("mailItems", "Show a list of every item in your mail beside the mailbox (click an item to take it from all mail)", y - 415)
+    Check("groupBuffs", "List group members missing your buffs (out of combat; click an icon to cast; move it in Layout Mode)", y - 445)
+    Setup.GroupBuffList(panel, y - 480, Label, Slider)
     Refresh()
 end
 -- Editable buff list for the current class (qualityOfLife/GroupBuffs.lua).

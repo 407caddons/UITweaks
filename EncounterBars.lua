@@ -18,44 +18,6 @@ local Public = addon.Secret.IsPublic
 local function Number(v) return Public(v) and type(v) == "number" and v == v end
 local function Tell(message) addon.Core.Log("EncounterBars", message, 1) end
 
--- Temporary opt-in diagnostic: never compare or stringify a secret cast payload.
-local castDebugFrame, castDebugGeneration
-SLASH_LUNACASTDEBUG1 = "/lunacastdebug"
-SlashCmdList.LUNACASTDEBUG = function(input)
-    castDebugGeneration = (castDebugGeneration or 0) + 1
-    local generation = castDebugGeneration
-    if input and input:lower():match("^%s*off%s*$") then
-        if castDebugFrame then castDebugFrame:UnregisterAllEvents() end
-        print("LunaUITweaks: Cast debug OFF.")
-        return
-    end
-    if not castDebugFrame then
-        castDebugFrame = CreateFrame("Frame")
-        castDebugFrame:SetScript("OnEvent", function(_, _, _, _, spellID)
-            local context = InCombatLockdown() and "IN COMBAT" or "out of combat"
-            if not Public(spellID) then
-                print("LunaUITweaks: Own successful cast [" .. context .. "]: spell ID is SECRET.")
-                return
-            end
-            if type(spellID) ~= "number" then
-                print("LunaUITweaks: Own successful cast [" .. context .. "]: no numeric spell ID.")
-                return
-            end
-            local name = C_Spell and C_Spell.GetSpellName and C_Spell.GetSpellName(spellID)
-            if not Public(name) or type(name) ~= "string" then name = "Unknown spell" end
-            print("LunaUITweaks: Own successful cast [" .. context .. "]: " .. name ..
-                " — ID " .. tostring(spellID) .. " is readable.")
-        end)
-    end
-    castDebugFrame:RegisterUnitEvent("UNIT_SPELLCAST_SUCCEEDED", "player")
-    print("LunaUITweaks: Cast debug ON for 2 minutes. Cast Healing Rain in combat; /lunacastdebug off to stop.")
-    C_Timer.After(120, function()
-        if castDebugGeneration ~= generation then return end
-        castDebugFrame:UnregisterAllEvents()
-        print("LunaUITweaks: Cast debug OFF (timeout).")
-    end)
-end
-
 local function FullName(unit)
     local name, realm = UnitFullName(unit)
     if not Public(name) or not Public(realm) or not name then return end

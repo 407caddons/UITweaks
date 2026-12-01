@@ -212,22 +212,3 @@ function Open.UpdateSettings()
     end
     if QoL.Enabled("autoOpen") then Schedule(1) end
 end
-
--- Read-only diagnostics for containers skipped without an API error.
-SLASH_LUITAUTOOPEN1 = "/luitautoopen"
-SlashCmdList["LUITAUTOOPEN"] = function()
-    local function Say(text) print("|cff00ccffLuna Auto-open:|r " .. text) end
-    Say("Enabled=" .. tostring(not not QoL.Enabled("autoOpen")) .. " Conflict=" .. tostring(not not Open.GetConflict()) .. " Paused=" .. tostring(not not Busy()))
-    Say("Combat=" .. tostring(not not InCombatLockdown()) .. " Loot=" .. tostring(lootOpen) .. " Interaction=" .. tostring(next(interaction)) .. " Shift=" .. tostring(not not (IsShiftKeyDown and IsShiftKeyDown())))
-    for _, name in ipairs(busyWindows) do
-        if IsShown(name) then Say("Visible window: " .. name) end
-    end
-    for b = 0, (NUM_TOTAL_EQUIPPED_BAG_SLOTS or 5) do
-        for s = 1, C_Container.GetContainerNumSlots(b) do
-            local info = C_Container.GetContainerItemInfo(b, s)
-            if info and QoL.Public(info.itemID) and useContainers[info.itemID] then
-                Say("Item " .. info.itemID .. " bag=" .. b .. " slot=" .. s .. " Eligible=" .. tostring(not not Eligible(info, b, s)) .. " Blocked=" .. tostring(blocked[b .. ":" .. s] == Signature(info)))
-            end
-        end
-    end
-end

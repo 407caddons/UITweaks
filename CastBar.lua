@@ -102,39 +102,6 @@ local function DBG(msg)
     DEFAULT_CHAT_FRAME:AddMessage("|cff00ff99[CastBar]|r " .. tostring(msg))
 end
 
--- Periodic state ticker: prints once per second while casting
-local debugTickElapsed = 0
-local function OnUpdateDebugTick(self, elapsed)
-    debugTickElapsed = debugTickElapsed + elapsed
-    if debugTickElapsed >= 1 then
-        debugTickElapsed = 0
-        local now = GetTime()
-        DBG(string.format("TICK isCasting=%s isChanneling=%s now=%.3f endTime=%.3f remaining=%.3fs alpha=%.2f shown=%s",
-            tostring(isCasting), tostring(isChanneling),
-            now, castEndTime, castEndTime - now,
-            castBarFrame and castBarFrame:GetAlpha() or -1,
-            tostring(castBarFrame and castBarFrame:IsShown() or false)
-        ))
-    end
-end
-
-local debugTickFrame = nil
-
-local function StartDebugTick()
-    if not CASTBAR_DEBUG then return end
-    if not debugTickFrame then
-        debugTickFrame = CreateFrame("Frame")
-    end
-    debugTickElapsed = 0
-    debugTickFrame:SetScript("OnUpdate", OnUpdateDebugTick)
-end
-
-local function StopDebugTick()
-    if debugTickFrame then
-        debugTickFrame:SetScript("OnUpdate", nil)
-    end
-end
-
 -- == Border Helper ==
 
 local function ApplyBorders(frame, borders, size, color)
@@ -375,7 +342,6 @@ end
 local function FadeOut(duration)
     DBG(string.format("FadeOut called — duration=%.2fs isCasting=%s isChanneling=%s remaining=%.3fs",
         duration, tostring(isCasting), tostring(isChanneling), castEndTime - GetTime()))
-    StopDebugTick()
     fadeOutDuration = duration
     fadeOutElapsed = 0
     castBarFrame:SetScript("OnUpdate", function(self, elapsed)
@@ -459,7 +425,6 @@ local function OnCastStart()
     castDuration = castEndTime - castStartTime
     DBG(string.format("CAST START '%s' startTime=%.3f endTime=%.3f duration=%.3fs GetTime=%.3f",
         currentSpellName, castStartTime, castEndTime, castDuration, GetTime()))
-    StartDebugTick()
 
     if UIThingsDB.castBar.showIcon and texture then
         iconTexture:SetTexture(texture)
@@ -493,7 +458,6 @@ local function OnChannelStart()
     castDuration = castEndTime - castStartTime
     DBG(string.format("CHANNEL START '%s' startTime=%.3f endTime=%.3f duration=%.3fs GetTime=%.3f",
         currentSpellName, castStartTime, castEndTime, castDuration, GetTime()))
-    StartDebugTick()
 
     if UIThingsDB.castBar.showIcon and texture then
         iconTexture:SetTexture(texture)
