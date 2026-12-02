@@ -1,8 +1,8 @@
-## Interface: 120100, 120105
+## Interface: 120107
 ## Title: |cff00ff96Luna's UI Tweaks|r - Bags
 ## Notes: Categorized combined bags and banks
 ## Author: 407c
-## Version: 1.40.0
+## Version: 1.40.1
 ## Dependencies: LunaUITweaks
 ## SavedVariables: LunaUITweaksBagsDB
 ## X-Part-Of: LunaUITweaks
