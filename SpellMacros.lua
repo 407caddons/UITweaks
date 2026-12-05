@@ -19,17 +19,23 @@ local inGroupInstance = false
 local function Changed() if Macros.onChanged then Macros.onChanged() end end
 local function Say(text) print("|cff59e6c2Luna|r: " .. text) end
 
-function Macros.Spells()
-    if type(UIThingsDB) ~= "table" then return {} end
+-- This character's saved table (nil before login data exists).
+local function Char()
+    if type(UIThingsDB) ~= "table" then return nil end
     local db = type(UIThingsDB.spellMacros) == "table" and UIThingsDB.spellMacros or {}
     UIThingsDB.spellMacros = db
     db.characters = type(db.characters) == "table" and db.characters or {}
     local key = UnitGUID("player")
-    if not key then return {} end
+    if not key then return nil end
     local char = type(db.characters[key]) == "table" and db.characters[key] or {}
     db.characters[key] = char
     char.spells = type(char.spells) == "table" and char.spells or {}
-    return char.spells
+    return char
+end
+
+function Macros.Spells()
+    local char = Char()
+    return char and char.spells or {}
 end
 
 -- Spellbook ------------------------------------------------------------------
@@ -90,6 +96,40 @@ function Macros.Cost(id)
             return (cost.cost .. " " .. power):gsub("%s+$", "")
         end
     end
+end
+
+-- Equipment slots a macro can also use ("/use 13"): trinkets, weapons and any other on-use gear.
+Macros.UseSlots = {
+    {13, "Trinket 1"}, {14, "Trinket 2"}, {16, "Main hand"}, {17, "Off hand"}, {18, "Ranged"},
+    {1, "Head"}, {2, "Neck"}, {3, "Shoulders"}, {15, "Back"}, {5, "Chest"}, {9, "Wrists"}, {10, "Hands"},
+    {6, "Waist"}, {7, "Legs"}, {8, "Feet"}, {11, "Ring 1"}, {12, "Ring 2"},
+}
+
+-- Name of the item worn in a slot, or nil.
+function Macros.SlotItemName(slot)
+    local link = GetInventoryItemLink and GetInventoryItemLink("player", slot)
+    return type(link) == "string" and link:match("%[(.-)%]") or nil
+end
+
+-- "/use <slot>" lines for the slots ticked in e.use, in the order of UseSlots.
+local function UseLines(e)
+    local lines = {}
+    if type(e.use) ~= "table" then return lines end
+    for _, slot in ipairs(Macros.UseSlots) do
+        if e.use[slot[1]] then lines[#lines + 1] = "/use " .. slot[1] end
+    end
+    return lines
+end
+
+-- Button text, e.g. "Also use: Trinket 1, Trinket 2".
+function Macros.UseLabel(e)
+    local names = {}
+    for _, slot in ipairs(Macros.UseSlots) do
+        if type(e.use) == "table" and e.use[slot[1]] then names[#names + 1] = slot[2] end
+    end
+    if #names == 0 then return "Also use: nothing" end
+    if #names > 3 then return "Also use: " .. #names .. " slots" end
+    return "Also use: " .. table.concat(names, ", ")
 end
 
 -- Macro text -----------------------------------------------------------------
@@ -195,8 +235,10 @@ function Macros.BuildCombo(e)
             clauses[#clauses + 1] = (conditions ~= "" and (conditions .. " ") or "") .. spell
         end
     end
-    if #clauses == 0 then return "#showtooltip" end
-    return "#showtooltip\n/cast " .. table.concat(clauses, "; ")
+    local lines = { "#showtooltip" }
+    if #clauses > 0 then lines[2] = "/cast " .. table.concat(clauses, "; ") end
+    for _, line in ipairs(UseLines(e)) do lines[#lines + 1] = line end
+    return table.concat(lines, "\n")
 end
 
 -- Plain-English reading of a combo, e.g. "If I'm stealthed: Ambush. Otherwise: Sinister Strike."
@@ -211,7 +253,61 @@ function Macros.Describe(e)
     return table.concat(parts, " ")
 end
 
+-- Sequences ------------------------------------------------------------------
+-- "/castsequence reset=combat A, B, C": each press does the next step. Item steps can be limited to
+-- what is in your bags, so the macro is rewritten (out of combat) as items are used up.
+Macros.Resets = {
+    { value = "combat", label = "Combat ends" },
+    { value = "target", label = "Target changes" },
+    { value = "combat/target", label = "Combat ends or target changes" },
+    { value = "none", label = "Never" },
+}
+-- Conjured mana gems, best first: item ID and its English name (the name is looked up when added).
+Macros.ManaGems = { {22044, "Mana Emerald"}, {8008, "Mana Ruby"}, {8007, "Mana Citrine"}, {5513, "Mana Jade"}, {5514, "Mana Agate"} }
+
+function Macros.ItemCount(name)
+    local count = Try((C_Item and C_Item.GetItemCount) or GetItemCount, name)
+    return type(count) == "number" and count or 0
+end
+
+-- Names of the steps that go in the macro now (item steps need a stack in the bags when bagsOnly).
+function Macros.SequenceSteps(e)
+    local out = {}
+    for _, step in ipairs(e.steps or {}) do
+        if step.name and not (step.item and e.bagsOnly and Macros.ItemCount(step.name) == 0) then out[#out + 1] = step.name end
+    end
+    return out
+end
+
+function Macros.BuildSequence(e)
+    local lines = { "#showtooltip" }
+    local steps = Macros.SequenceSteps(e)
+    if #steps > 0 then
+        local reset = e.reset == nil and "combat" or e.reset
+        lines[2] = "/castsequence " .. (reset ~= "none" and ("reset=" .. reset .. " ") or "") .. table.concat(steps, ", ")
+    end
+    for _, line in ipairs(UseLines(e)) do lines[#lines + 1] = line end
+    return table.concat(lines, "\n")
+end
+
+function Macros.ItemName(id, fallback)
+    local name = (C_Item and C_Item.GetItemNameByID and Try(C_Item.GetItemNameByID, id)) or (GetItemInfo and Try(GetItemInfo, id))
+    return type(name) == "string" and name or fallback
+end
+
+function Macros.StepIcon(step)
+    if not step then return 134400 end
+    if step.item then
+        local instant = (C_Item and C_Item.GetItemInfoInstant) or GetItemInfoInstant
+        local ok, _, _, _, _, icon = pcall(instant or error, step.name)
+        return ok and icon or 134400
+    end
+    local spell = Macros.Spellbook()[step.name]
+    return Macros.Icon(spell and spell.id)
+end
+
 function Macros.Build(e, rank)
+    if e.sequence then return Macros.BuildSequence(e) end
     if e.combo then return Macros.BuildCombo(e) end
     local spell = rank and string.format("%s(%s %d)", e.name, RANK or "Rank", rank) or e.name
     local lines = { "#showtooltip " .. spell }
@@ -224,13 +320,39 @@ function Macros.Build(e, rank)
     end
     local conditions = Macros.Conditions(e)
     lines[#lines + 1] = "/cast " .. (conditions ~= "" and conditions .. " " or "") .. spell
+    for _, line in ipairs(UseLines(e)) do lines[#lines + 1] = line end
     return table.concat(lines, "\n")
+end
+
+-- Rank presets (Forever): the active preset (solo/group/raid) can give each spell its own
+-- rank, e.presets[name] = rank, or 0 for max; a spell without one keeps its plain rank.
+Macros.Presets = { "solo", "group", "raid" }
+function Macros.ActivePreset()
+    local char = HAS_RANKS and Char()
+    return char and char.preset or nil
+end
+
+-- The rank chosen for e under the active preset; nil means max.
+function Macros.ChosenRank(e)
+    local preset = Macros.ActivePreset()
+    local value = preset and e.presets and e.presets[preset]
+    if value == 0 then return nil end
+    return value or e.rank
+end
+
+-- Stores a rank (nil = max) for the active preset, or as the plain rank with none active.
+function Macros.SetChosenRank(e, rank)
+    local preset = Macros.ActivePreset()
+    if not preset then e.rank = rank; return end
+    e.presets = e.presets or {}
+    e.presets[preset] = rank or 0
 end
 
 -- nil means max rank (no rank in the macro).
 function Macros.EffectiveRank(e)
-    if not HAS_RANKS or not e.rank or (e.instanceMax and inGroupInstance) then return nil end
-    return e.rank
+    local rank = Macros.ChosenRank(e)
+    if not HAS_RANKS or not rank or (e.instanceMax and inGroupInstance) then return nil end
+    return rank
 end
 
 -- Macros ---------------------------------------------------------------------
@@ -325,6 +447,59 @@ function Macros.AddCombo(title)
     return e, not ok and message or nil
 end
 
+-- A new sequence macro (castsequence), empty, starting over when combat ends.
+function Macros.AddSequence(title)
+    title = Trim(strtrim(title or ""), 40)
+    if title == "" then title = "New sequence" end
+    local macro = NewMacroName(title)
+    if not macro then return nil, "No free macro name." end
+    local e = { sequence = true, name = title, macro = macro, steps = {}, reset = "combat", bagsOnly = true }
+    local spells = Macros.Spells()
+    spells[#spells + 1] = e
+    table.sort(spells, function(a, b) return a.name < b.name end)
+    local ok, message = Write(e, true)
+    Changed()
+    return e, not ok and message or nil
+end
+
+local MAX_STEPS = 6
+Macros.MaxSteps = MAX_STEPS
+-- Adds a spell (item = false) or an item step; returns ok, message.
+function Macros.AddStep(e, name, item, id)
+    name = strtrim(name or "")
+    if name == "" or name:find(",", 1, true) then return false, "Enter one name, without commas." end
+    e.steps = e.steps or {}
+    if #e.steps >= MAX_STEPS then return false, "A sequence holds up to " .. MAX_STEPS .. " steps." end
+    e.steps[#e.steps + 1] = { name = name, item = item and true or nil, id = id }
+    return true
+end
+
+-- Adds every conjured mana gem not yet in the sequence, best first.
+function Macros.AddManaGems(e)
+    local have = {}
+    for _, step in ipairs(e.steps or {}) do have[step.name] = true end
+    local added = 0
+    for _, gem in ipairs(Macros.ManaGems) do
+        local name = Macros.ItemName(gem[1], gem[2])
+        if not have[name] and Macros.AddStep(e, name, true, gem[1]) then added = added + 1 end
+    end
+    e.bagsOnly = true
+    return added
+end
+
+-- Rewrites sequences that list items only while they are in the bags (out of combat).
+local refreshQueued = false
+function Macros.RefreshSequences()
+    if InCombatLockdown() then return end
+    for _, e in ipairs(Macros.Spells()) do
+        if e.sequence and e.bagsOnly and not e.locked then
+            for _, step in ipairs(e.steps or {}) do
+                if step.item then Write(e, false); break end
+            end
+        end
+    end
+end
+
 -- Picks the spell of a rule: its target type and mouseover default are detected like for a single spell.
 function Macros.SetRuleSpell(rule, name)
     local spell = Macros.Spellbook()[name]
@@ -389,7 +564,7 @@ local function CheckInstance()
     inGroupInstance = now
     local count = 0
     for _, e in ipairs(Macros.Spells()) do
-        if e.instanceMax and e.rank and not e.locked then
+        if e.instanceMax and Macros.ChosenRank(e) and not e.locked then
             count = count + 1
             Write(e, false)
         end
@@ -399,6 +574,34 @@ local function CheckInstance()
             or string.format("left group instance - %d spell macro%s back to chosen ranks.", count, count == 1 and "" or "s"))
     end
     Changed()
+end
+
+-- Switches every macro to a preset's ranks (nil clears the preset). Returns ok, message.
+function Macros.SetPreset(name)
+    if not HAS_RANKS then return false, "Rank presets are Forever only." end
+    local char = Char()
+    if not char then return false end
+    if name ~= nil then
+        local known
+        for _, p in ipairs(Macros.Presets) do if p == name then known = true end end
+        if not known then return false, "Unknown preset." end
+    end
+    char.preset = name
+    for _, e in ipairs(char.spells) do Write(e, false) end
+    if Macros.onPresetChanged then Macros.onPresetChanged() end
+    Changed()
+    return true, name and ("Rank preset: " .. name .. ".") or "Rank preset cleared."
+end
+
+SLASH_LUNARANKS1 = "/lunaranks"
+SlashCmdList["LUNARANKS"] = function(msg)
+    msg = (msg or ""):lower():match("^%s*(%S*)")
+    if msg == "" then
+        Say("rank preset: " .. (Macros.ActivePreset() or "none") .. ". Use /lunaranks solo, group, raid or none.")
+        return
+    end
+    local ok, message = Macros.SetPreset(msg ~= "none" and msg or nil)
+    Say(message or "Not available yet.")
 end
 
 local function SyncAll()
@@ -425,12 +628,26 @@ if HAS_RANKS then
     end
 end
 bus.Register("PLAYER_REGEN_ENABLED", function()
-    if not next(pending) then return end
-    local queued = pending
-    pending = {}
-    for e, create in pairs(queued) do Write(e, create) end
-    Changed()
+    if next(pending) then
+        local queued = pending
+        pending = {}
+        for e, create in pairs(queued) do Write(e, create) end
+        Changed()
+    end
+    Macros.RefreshSequences()
 end, "SpellMacros")
+-- Bags changed: drop used-up items from sequences (batched; never in combat).
+if Valid("BAG_UPDATE_DELAYED") then
+    bus.Register("BAG_UPDATE_DELAYED", function()
+        if refreshQueued then return end
+        refreshQueued = true
+        C_Timer.After(0.5, function()
+            refreshQueued = false
+            Macros.RefreshSequences()
+            Changed()
+        end)
+    end, "SpellMacros")
+end
 if Valid("SPELLS_CHANGED") then bus.Register("SPELLS_CHANGED", Changed, "SpellMacros") end
 
 LunaUITweaksAPI.RegisterConfigPanel("spellMacros", "Spell Macros", "Interface\\Icons\\INV_Misc_Book_09", function(...)

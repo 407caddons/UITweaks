@@ -608,6 +608,7 @@ local function OnEvent(self, event, ...)
                 enabled = false, combatOnly = true, outputChannel = "Master",
                 rules = {}, discovered = {},
             },
+            autoTrade = { enabled = false, highlight = true, fullPartyOnly = false, healerStacks = 1, otherStacks = 1, itemName = "Conjured Water" },
             castProcs = { enabled = false, outputChannel = "Master", rules = {} },
             buffAlerts = {
                 enabled = true,
@@ -1123,14 +1124,6 @@ local function OnEvent(self, event, ...)
             elseif cmd == "perf" then
                 if addonTable.Profiler and addonTable.Profiler.Toggle then
                     addonTable.Profiler.Toggle()
-                end
-                return
-            elseif cmd == "debug" then
-                local what = msg:lower():match("^%S+%s+(%S+)")
-                if what == "loot" and addonTable.Loot and addonTable.Loot.ToggleDebug then
-                    addonTable.Loot.ToggleDebug()
-                else
-                    print("Luna: /luit debug loot")
                 end
                 return
             end

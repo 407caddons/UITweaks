@@ -2,7 +2,7 @@
 ## Title: |cff00ff96Luna's UI Tweaks|r
 ## Notes: UI enhancements for WoW Forever
 ## Author: 407c
-## Version: 1.40.1
+## Version: 1.41.0
 ## X-Curse-Project-ID: 1450486
 ## SavedVariables: UIThingsDB, LunaUITweaks_TalentReminders, LunaUITweaks_ReagentData, LunaUITweaks_QuestReminders, LunaUITweaks_WarehousingData, LunaUITweaks_CharacterData
 ## SavedVariablesPerCharacter:
@@ -67,6 +67,7 @@ Destroy.lua
 BuffAlerts.lua
 ProcAlerts.lua
 CastProcs.lua
+AutoTrade.lua
 NameplateColors.lua
 NameplateQuestMarks.lua
 NameplateCastTarget.lua

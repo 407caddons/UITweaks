@@ -13,6 +13,35 @@ local function SaveCurrentGold()
     UIThingsDB.widgets.bags.goldData[key] = gold
 end
 
+-- Slots in the character bank's general bags (reagent and other special bags left out). Counted
+-- while the bank is available and remembered per character, since the bank can't be read away
+-- from it. Returns nil until it has been seen once.
+local function GeneralBankSlots()
+    local ids = {}
+    if C_Bank and C_Bank.FetchPurchasedBankTabData and Enum.BankType and Enum.BankType.Character
+        and C_Bank.CanViewBank and C_Bank.CanViewBank(Enum.BankType.Character) then
+        for _, tab in ipairs(C_Bank.FetchPurchasedBankTabData(Enum.BankType.Character) or {}) do ids[#ids + 1] = tab.ID end
+    elseif not (C_Bank and C_Bank.FetchPurchasedBankTabData) and BankFrame and BankFrame:IsShown() then
+        ids[1] = BANK_CONTAINER or -1
+        local first = (NUM_BAG_SLOTS or 4) + 1
+        for bag = first, first + (GetNumBankSlots and select(1, GetNumBankSlots()) or 0) - 1 do ids[#ids + 1] = bag end
+    end
+    local db = UIThingsDB.widgets.bags
+    db.bankSlots = type(db.bankSlots) == "table" and db.bankSlots or {}
+    local key = GetCharacterKey()
+    if #ids > 0 then
+        local total = 0
+        for _, bag in ipairs(ids) do
+            local _, family = C_Container.GetContainerNumFreeSlots(bag)
+            if not (family and family ~= 0) and not (Enum.BagIndex and bag == Enum.BagIndex.ReagentBag) then
+                total = total + (C_Container.GetContainerNumSlots(bag) or 0)
+            end
+        end
+        db.bankSlots[key] = total
+    end
+    return db.bankSlots[key]
+end
+
 table.insert(Widgets.moduleInits, function()
     local bagFrame = Widgets.CreateWidgetFrame("Bags", "bags")
     bagFrame:RegisterForClicks("AnyUp")
@@ -25,13 +54,23 @@ table.insert(Widgets.moduleInits, function()
         end
     end
 
+    local function OnBankChange()
+        if UIThingsDB.widgets.bags.enabled then bagFrame:UpdateContent() end
+    end
+
     bagFrame.ApplyEvents = function(enabled)
         if enabled then
             EventBus.Register("PLAYER_MONEY", OnGoldUpdate, "W:Bags")
             EventBus.Register("PLAYER_ENTERING_WORLD", OnGoldUpdate, "W:Bags")
+            for _, event in ipairs({ "BANKFRAME_OPENED", "BANK_TABS_CHANGED", "PLAYERBANKSLOTS_CHANGED" }) do
+                pcall(EventBus.Register, event, OnBankChange, "W:Bags")
+            end
         else
             EventBus.Unregister("PLAYER_MONEY", OnGoldUpdate)
             EventBus.Unregister("PLAYER_ENTERING_WORLD", OnGoldUpdate)
+            for _, event in ipairs({ "BANKFRAME_OPENED", "BANK_TABS_CHANGED", "PLAYERBANKSLOTS_CHANGED" }) do
+                EventBus.Unregister(event, OnBankChange)
+            end
         end
     end
 
@@ -134,12 +173,14 @@ table.insert(Widgets.moduleInits, function()
         local copper = GetMoney()
         local gold = math.floor(copper / 10000)
         local silver = math.floor((copper % 10000) / 100)
+        local slots = GeneralBankSlots()
+        local suffix = slots and (" (" .. slots .. ")") or ""
         if gold >= 10000 then
-            self.text:SetFormattedText("%sg", addonTable.Core.AbbreviateNumber(gold))
+            self.text:SetFormattedText("%sg%s", addonTable.Core.AbbreviateNumber(gold), suffix)
         elseif gold >= 1 then
-            self.text:SetFormattedText("%d|cFFFFD700g|r %d|cFFC0C0C0s|r", gold, silver)
+            self.text:SetFormattedText("%d|cFFFFD700g|r %d|cFFC0C0C0s|r%s", gold, silver, suffix)
         else
-            self.text:SetFormattedText("%d|cFFC0C0C0s|r %d|cFFB87333c|r", silver, copper % 100)
+            self.text:SetFormattedText("%d|cFFC0C0C0s|r %d|cFFB87333c|r%s", silver, copper % 100, suffix)
         end
     end
 end)

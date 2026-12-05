@@ -2,7 +2,7 @@
 ## Title: |cff00ff96Luna's UI Tweaks|r - Config
 ## Notes: Load-on-demand configuration UI for Luna's UI Tweaks
 ## Author: 407c
-## Version: 1.40.1
+## Version: 1.41.0
 ## Dependencies: LunaUITweaks
 ## LoadOnDemand: 1
 ## X-Part-Of: LunaUITweaks
@@ -38,6 +38,7 @@ config\panels\TankDebuffsPanel.lua
 config\panels\BuffAlertsPanel.lua
 config\panels\ProcAlertsPanel.lua
 config\panels\CastProcsPanel.lua
+config\panels\AutoTradePanel.lua
 config\panels\SpellMacrosPanel.lua
 config\panels\BarSaverPanel.lua
 config\panels\CooldownManagerPanel.lua
@@ -47,5 +48,4 @@ config\panels\CustomEncounterTimersPanel.lua
 config\panels\EncounterBarsPanel.lua
 config\ForeverPanels.lua
 config\ConfigMain.lua
-config\LayoutCheck.lua
 Config.lua

@@ -135,3 +135,60 @@ No crashes or taint paths found in the new code; the suite passes (58/58). New f
 
 ## Still open from the earlier review
 Consolidation items #1 (shared `utils/Spellbook.lua`), #3 (small shared helpers), #4 (very large files), #5 (split `Loot.lua`), the Forever greed confirm for soulbound items, and the in-game check of Mail Items, Vendor Items, Spawn Watch `/sw <name>`, Deposit Mats and the converted dialogs.
+
+---
+
+# Review — 2026-12-05 (Auto Trade, Cast Procs, Spell Macros sequences/`/use`, bank-slot widget, export/import, tree-wide scans)
+
+Scope: everything added since the 2026-11-29 review (v1.40.0, v1.40.1 and the uncommitted work: `AutoTrade.lua`, `CastProcs.lua`, `SpellMacros.lua` + panel, `widgets/Bags.lua`, `widgets/ManaRegen.lua`, `Deposit.lua`, export/import) read line by line, plus tree-wide scans. No fixes were made while writing this.
+
+**Checks run:** the full suite passes (61/61); every shipped `.lua` file parses (`loadfile`); every file named in the 6 `.toc` files exists; every top-level `X = function` in the tree has a matching `local X` forward declaration (no accidental globals); 75 `OnUpdate` scripts reviewed by grep, and the ones that matter are throttled, self-hiding or only set while their feature is active; no direct field access on a possibly-nil API return; no object-form `hooksecurefunc` on Blizzard frames (the Combat/Convenience hooks are on tables, which is safe).
+
+Severity as before: **High** = user-visible or taint risk · **Medium** = worth fixing soon · **Low** = tidy-up. Items are **[NEW]** unless marked.
+
+## High
+None found.
+
+## Medium
+
+### 1. [FIXED 2026-12-05] Settings export contains every character's gold, and importing it mixes that gold into yours — `AddonVersionsPanel.lua` (`localOnly`, `WithoutLocalData`, `ApplyImportData` → `DeepMerge`)
+- `UIThingsDB.widgets.bags.goldData` (name → copper for every character), the new `widgets.bags.bankSlots`, and `widgets.jumps.lifetime` are keyed by character, but `localOnly` only strips four paths and only handles two levels (`{section, key}`), so none of the three widget paths can be added as it stands.
+- Sharing an export string therefore hands over your characters' names and gold. Importing one `DeepMerge`s the exporter's characters into your `goldData`, so the Bags & Currency tooltip lists their characters under "Other Characters" and **their gold is added to your Total**. Same for jump counts.
+- **Fix:** let `WithoutLocalData` take a path of any depth (`{"widgets","bags","goldData"}`, `{"widgets","bags","bankSlots"}`, `{"widgets","jumps","lifetime"}`) and add them to `localOnly`; extend the regression test (`settings_transfer_regressions`) with a gold table. Check `Core.lua` `KeyedStores` (the list of per-character stores) for any other store that lives in `UIThingsDB`.
+- **Done:** `WithoutLocalData` takes a path of any depth and the strip list now covers all personal or learned data: bag gold and bank-slot counts, jump totals, the Session Stats running session (including the GUID), gear-review ignores, M+ run history, consumable usage, in-progress flights, plus the existing Spell Macro/Bar Saver characters, blocked actions and dungeon bests. Companion variables are stripped the same way (Bags' per-character favorite/vendor marks, Action Bars' diagnostic log). Imports strip the same paths, so an old export string can't bring them in. Warehousing's per-character data and item rules live in `LunaUITweaks_WarehousingData`, which was never exported; the `warehousing` settings in `UIThingsDB` are UI options only. Test: `tests/settings_transfer_regressions.lua`.
+
+### 2. [NEW] Cast Procs baseline is wrong if the proc is already up when learning starts — `CastProcs.lua` `Read`
+- The "usual" cast-time ratio is the highest ratio seen since the last wipe (`m.base[id]`), and `state` is wiped on `PLAYER_ENTERING_WORLD` and on every settings change. If you `/reload` or log in with Heating Up already stacked, the sped-up ratio becomes the baseline, the proc reads as "0 stacks" and no sound plays until the proc drops and the real ratio is seen.
+- **Fix:** persist the learned baseline per rule (it only depends on the spell and reference spell, and changes with gear/haste only slightly), or learn it out of combat / from `GetSpellBaseCooldown`-style base values if the API offers one; at minimum, keep `base` across `PLAYER_ENTERING_WORLD` (zoning doesn't change it) and wipe only on settings change.
+
+### 3. [NEW] Cast Procs does 4–6 `C_Spell.GetSpellInfo(name)` lookups (each allocating a table plus a `pcall`) per rule on every batched `UNIT_AURA` — `CastProcs.lua` `ResolveID`/`CastTime`
+- In combat `UNIT_AURA` for the player is frequent; the 0.05 s batching caps it at ~20 reads/s, each doing a name→ID lookup that never changes. 
+- **Fix:** cache `ResolveID` results per name (wipe on `SPELLS_CHANGED`, since ranks/new spells change the ID) and only the `castTime` lookup by ID stays per read.
+
+### 4. [NEW] The Spell Macros page rescans the whole spellbook for each sequence row and step — `SpellMacrosPanel.lua` `Row` / `ShowSequence` → `Macros.StepIcon` → `Macros.Spellbook()`
+- `Macros.Spellbook()` walks the full spellbook every call. `Refresh` runs on every `Changed()` (SPELLS_CHANGED, each bag change while the page is open, every checkbox), and each sequence in the list plus up to 6 steps calls it again, so one refresh can scan the book ~10 times.
+- **Fix:** `StepIcon(step, book)` taking the `book` the panel already built in `Refresh`.
+
+## Low
+
+5. **[NEW] Debug command still in shipping code:** `VendorList.lua` `/vendorlist` + `List.hiddenNames` (added to diagnose a missing recipe that turned out to be already known). Remove. Remaining diagnostics, all deliberate: `/luit debug loot` (Loot, open greed-confirm issue), `/luitoverlaps` (config layout checker), `/sw debug`, `/castprocs`, `/luitbars debug`.
+6. **[NEW] `widgets/Bags.lua` `GeneralBankSlots` rebuilds the tab list on every `PLAYER_MONEY`** (looting, selling): a few table allocations, harmless but needless. It also ignores `Client.GetBankIDs` (secret-safe, `pcall`ed, used by Reagents) and reads `FetchPurchasedBankTabData` directly. Use `Client.GetBankIDs(Enum.BankType.Character)` and recount only on the bank events. Its Forever branch (no tab API) is untested.
+7. **[NEW] `SpellMacros` `Macros.AddManaGems` forces `bagsOnly = true`,** overriding a user who had unticked "Leave out items that aren't in my bags". Only set it when the sequence has no steps yet.
+8. **[NEW] `SpellMacros` writes every macro on each `PLAYER_ENTERING_WORLD`** (`SyncAll` after 2 s), i.e. on every loading screen. Each write is a body compare, so it is cheap, but with sequences it also reads bag counts. Run it once per session plus on `SPELLS_CHANGED`.
+9. **[NEW] `BAG_UPDATE_DELAYED` handler in `SpellMacros` calls `Changed()` (page refresh) after every 0.5 s batch even when no sequence exists.** Skip it unless a macro was actually rewritten.
+10. **[NEW] `AutoTrade.lua`: a stale `C_Timer.After(0.3, Step)` from a trade that was closed and reopened within 0.3 s runs against the new `active`,** giving two `Step` chains. `placedCount` is shared so it can't over-fill, but the second chain is wasted work; tag each `active` with an id and have `Step` ignore callbacks for an older one.
+11. **[NEW] `AutoTrade.lua`: the keyboard-propagate frame keeps `EnableKeyboard(true)` for the rest of the session** after the first refusal, and runs `OnInput` on every key press (an empty-list early return, so cheap). Disable keyboard on it again once `nextInput` is empty.
+12. **[NEW] `CastProcs.SaveRule`: `existing.spell:lower()` errors if an imported rule has no `spell`.** Guard with `type(existing.spell) == "string"`.
+
+## Retail / Forever notes
+- `LunaUITweaks_Bags/Deposit.lua:3` reads `Enum.BankType.Account` at file load; it relies on Forever providing `Enum.BankType` (it does today, since Deposit Mats works there). If a future client drops it the whole Bags addon would stop at that file.
+- `widgets/ManaRegen.lua`: secret-safe (keeps the last readable pair); one timer per cast, cancelled and replaced — fine.
+- `NameplateColors.lua:224` still registers `UNIT_THREAT_SITUATION_UPDATE` on the shared bus (low cost, coalesced to one refresh per frame) — unchanged from 2026-11-27.
+
+## Status of earlier open items
+- **Still open:** Forever auto-greed confirm for soulbound items (`/luit debug loot` is the diagnostic); in-game check of `/luitoverlaps`, CastProcs, Auto Trade end to end, multi-spell/sequence macros and the Keys bag section; consolidation #3 (small shared helpers), #4 (very large files), #5 (split `Loot.lua`).
+- **Still true from the 2026-11-29 follow-up:** Low #6 (`Warehousing.lua:10` unused `autoBuyConfirmText`), #7 (`TalentManager.lua:1767` assigns to a `for` variable; it currently parses), #8 (`waiting` set in `Bags/Model.lua`), #9 (bags re-render on every `BAG_UPDATE_DELAYED`).
+- **Reported working by the user on 2026-12-04** (not checked item by item): the Forever features listed as unverified in earlier reviews. Treat the checklist above as "verify once" rather than known-broken.
+
+## Memory / performance summary
+No leaks found in the new code. Per-event costs added since the last review are small: Auto Trade runs only while a trade is open; Spell Macros work runs on bag batches (0.5 s) and combat end; the bank-slot count runs on gold changes. The two worth tightening are #3 (spell lookups per aura event) and #4 (spellbook scans per page refresh).

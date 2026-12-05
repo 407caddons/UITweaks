@@ -9,7 +9,7 @@ No earlier file existed, so everything here is **[NEW]**. Ideas avoid needing a 
 
 | # | Idea | Client | Ease | Notes |
 |---|---|---|---|---|
-| 1 | **Spell Macros presets** (Solo / Group / Raid): one click, a slash command or a widget switches every macro's rank at once | F | Easy | Store one rank per preset on each spell entry; the page gets a preset dropdown. Pairs with the existing "max in group instances" switch |
+| 1 | **[DONE 2026-12-05] Spell Macros presets** (Solo / Group / Raid): one click, a slash command or a widget switches every macro's rank at once | F | Easy | Store one rank per preset on each spell entry; the page gets a preset dropdown. Pairs with the existing "max in group instances" switch |
 | 2 | **[DONE 2026-11-27] Spell Macros on Retail** for every class, not just healers: the same targeting builder (mouseover help/harm, focus, self fallback), with the rank slider hidden | R | Easy–Medium | Done: `SpellMacros.lua` and its panel are in both TOCs; ranks and the group-instance switch are Forever-only (`Macros.hasRanks`). Retail skips future spells and flyouts. More complex macros may follow later |
 | 3 | **Spell Macros: heal/damage per mana per rank** next to the cost label | F | Medium | Parse the amount from the rank's tooltip text (`C_TooltipInfo` or a scanning tooltip). Shows what dropping a rank saves |
 | 4 | **Bar Saver: copy a spec's bars to the other spec**, or to another character of the same class | F | Medium | Uses the snapshot format that already exists. Spells unknown to the target are skipped and listed |

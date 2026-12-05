@@ -691,22 +691,6 @@ end
 -- Retail only rolls when Need is unavailable, so this mode is for other clients.
 local GREED_UNEQUIPPABLE_SUPPORTED = WOW_PROJECT_ID ~= WOW_PROJECT_MAINLINE
 
--- /luit debug loot toggles a printout for each roll (bind-confirm diagnostics).
-local greedDebug = false
-function Loot.ToggleDebug()
-    greedDebug = not greedDebug
-    print("Luna loot debug: " .. tostring(greedDebug))
-end
-local function GreedDebugDump(rollID)
-    local link = GetLootRollItemLink(rollID)
-    local instant = (C_Item and C_Item.GetItemInfoInstant) or _G.GetItemInfoInstant
-    print("greeddebug: projectID", tostring(WOW_PROJECT_ID), "mainline", tostring(WOW_PROJECT_MAINLINE), "supported", tostring(GREED_UNEQUIPPABLE_SUPPORTED))
-    print("greeddebug: opt", tostring(UIThingsDB.loot.autoGreedUnequippable), "autoGreed", tostring(UIThingsDB.loot.autoGreed), "link", tostring(link))
-    if instant and link then print("greeddebug: instant", instant(link)) end
-    print("greeddebug: class", tostring(select(2, UnitClass("player"))), "unequippable", tostring(IsUnequippableForPlayer(link)))
-    print("greeddebug: rollinfo", GetLootRollItemInfo(rollID))
-end
-
 -- Rolls Luna made. Greed/transmog on a bind-on-pickup item needs a
 -- confirmation: the game sends CONFIRM_LOOT_ROLL and Blizzard shows its popup.
 -- If that popup doesn't appear for a roll Luna made, Luna shows its own (Style.Confirm,
@@ -741,7 +725,6 @@ ShowNextConfirm = function()
         onCancel = ConfirmAnswered }
 end
 local function OnConfirmLootRoll(_, rollID, rollType)
-    if greedDebug then print("greeddebug: confirm", tostring(rollID), tostring(rollType), "luna roll", tostring(autoRolled[rollID])) end
     if not autoRolled[rollID] then return end
     -- Give Blizzard's popup a moment; only step in when it isn't shown.
     C_Timer.After(0.3, function()
@@ -763,7 +746,6 @@ local function OnCancelLootRoll(_, rollID)
 end
 
 local function OnStartLootRoll(event, rollID)
-    if greedDebug then GreedDebugDump(rollID) end
     local loot = UIThingsDB.loot
     if GREED_UNEQUIPPABLE_SUPPORTED and loot.autoGreedUnequippable
         and IsUnequippableForPlayer(GetLootRollItemLink(rollID)) then

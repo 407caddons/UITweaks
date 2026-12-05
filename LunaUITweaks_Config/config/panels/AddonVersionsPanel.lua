@@ -239,15 +239,59 @@ function addonTable.ConfigSetup.AddonVersions(panel, tab, configWindow)
         return true
     end
 
+    -- Per-character data and logs live inside UIThingsDB but are not settings: they belong to
+    -- one character (spell macros, saved action bars), or are a local record (blocked-action log,
+    -- best boss kills). They are left out of exports and ignored on import.
+    -- Data that belongs to this account's characters or is learned from play, not a setting: never exported
+    -- and ignored on import (a path of keys from the settings root).
+    local localOnly = {
+        {"spellMacros", "characters"}, {"barSaver", "characters"}, {"blockedActions"}, {"dungeonProgress", "best"},
+        {"widgets", "bags", "goldData"}, {"widgets", "bags", "bankSlots"}, {"widgets", "jumps", "lifetime"},
+        {"gearReview", "ignored"}, {"mplusTimer", "runHistory"}, {"combat", "reminders", "consumableUsage"},
+        {"encounterBars", "flights"},
+        -- The Session Stats widget keeps the running session (and who it belongs to) next to its settings.
+        {"widgets", "sessionStats", "charKey"}, {"widgets", "sessionStats", "sessionStart"},
+        {"widgets", "sessionStats", "lastSeen"}, {"widgets", "sessionStats", "goldAtLogin"},
+        {"widgets", "sessionStats", "deathCount"}, {"widgets", "sessionStats", "itemsLooted"},
+        {"widgets", "sessionStats", "xpAtLogin"}, {"widgets", "sessionStats", "xpEarned"},
+        {"widgets", "sessionStats", "lastXP"}, {"widgets", "sessionStats", "lastXPMax"},
+        {"widgets", "sessionStats", "lastLevel"},
+    }
+    -- The same for the companion addons' saved variables, by export key: Bags' favorite/vendor marks are
+    -- per character; Action Bars keeps a diagnostic log.
+    local companionLocalOnly = { bags = {{"marks"}}, actionBars = {{"log"}} }
+    local function WithoutLocalData(tree, paths)
+        if type(tree) ~= "table" then return tree end
+        paths = paths or localOnly
+        local function Copy(source)
+            local copy = {}
+            for key, value in pairs(source) do copy[key] = value end
+            return copy
+        end
+        local result = Copy(tree)
+        for _, path in ipairs(paths) do
+            -- Copy each table on the way down so the live settings are never changed.
+            local node = result
+            for i = 1, #path - 1 do
+                local child = node[path[i]]
+                if type(child) ~= "table" then node = nil break end
+                child = Copy(child)
+                node[path[i]] = child
+                node = child
+            end
+            if node then node[path[#path]] = nil end
+        end
+        return result
+    end
     local function BuildExportString(includeSettings, includeTalentBuilds)
         local exportData = {}
         if addonTable.Client then exportData.gameFlavor=addonTable.Client.flavor end
         if includeSettings and UIThingsDB then
-            exportData.settings = UIThingsDB
+            exportData.settings = WithoutLocalData(UIThingsDB)
             if type(LunaUITweaks_QuestReminders)=="table" then exportData.questReminders=LunaUITweaks_QuestReminders end
             local companions={}
             for _,entry in ipairs(companionSettings) do
-                if type(_G[entry.variable]) == "table" then companions[entry.key]=_G[entry.variable] end
+                if type(_G[entry.variable]) == "table" then companions[entry.key]=WithoutLocalData(_G[entry.variable], companionLocalOnly[entry.key] or {}) end
             end
             if next(companions) then exportData.companions=companions end
         end
@@ -315,10 +359,10 @@ function addonTable.ConfigSetup.AddonVersions(panel, tab, configWindow)
     local function ImportPlan(data)
         local client=addonTable.Client
         local forever=client and client.isForever
-        local plan={settings=data.settings,companions={},questReminders=data.questReminders,talentBuilds=data.talentBuilds}
+        local plan={settings=WithoutLocalData(data.settings),companions={},questReminders=data.questReminders,talentBuilds=data.talentBuilds}
         local skipped={}
         if forever then
-            if data.settings and client.FilterImportedSettings then plan.settings,skipped=client.FilterImportedSettings(data.settings) end
+            if data.settings and client.FilterImportedSettings then plan.settings,skipped=client.FilterImportedSettings(plan.settings) end
             if data.talentBuilds then plan.talentBuilds=nil;skipped[#skipped+1]="Retail talent builds/reminders" end
             if data.questReminders and data.gameFlavor~="forever" then plan.questReminders=nil;skipped[#skipped+1]="Retail quest reminders" end
         end
@@ -327,7 +371,7 @@ function addonTable.ConfigSetup.AddonVersions(panel, tab, configWindow)
             known[entry.key]=true
             local settings=data.companions and data.companions[entry.key]
             if settings then
-                if type(_G[entry.variable])=="table" then plan.companions[entry.key]=settings
+                if type(_G[entry.variable])=="table" then plan.companions[entry.key]=WithoutLocalData(settings, companionLocalOnly[entry.key] or {})
                 else skipped[#skipped+1]=entry.name.." (companion not loaded)" end
             end
         end

@@ -47,11 +47,43 @@ function addon.ConfigSetup.SpellMacros(panel)
         .. "Drag it onto your bars with Pick up, or from the Character tab of /macro. Changes made in combat apply when it ends.",
         20, -46, 620)
 
-    local status = Label(panel, "", 250, -98, 400)
+    local status = Label(panel, "", 366, -98, 290)
     local ShowCombo -- defined with the multi-spell editor below
     local function Status(message, ok)
         status:SetText(message or "")
         status:SetTextColor(ok and .4 or 1, ok and 1 or .35, .4)
+    end
+
+    -- Rank preset (Forever): the slider below then sets each spell's rank for that preset.
+    if Macros.hasRanks then
+        Label(panel, "Rank preset", 330, -22, 80)
+        local presetDD = CreateFrame("Frame", "LunaSpellMacrosPresetMenu", panel, "UIDropDownMenuTemplate")
+        presetDD:SetPoint("TOPLEFT", 395, -14)
+        UIDropDownMenu_SetWidth(presetDD, 110)
+        local function Pick(name)
+            local ok, message = Macros.SetPreset(name)
+            if Refresh then Refresh() end
+            Status(message, ok)
+        end
+        UIDropDownMenu_Initialize(presetDD, function()
+            local current = Macros.ActivePreset()
+            for _, name in ipairs({ "none", "solo", "group", "raid" }) do
+                local item = UIDropDownMenu_CreateInfo()
+                item.text = name:sub(1, 1):upper() .. name:sub(2)
+                item.checked = (current or "none") == name
+                item.func = function() Pick(name ~= "none" and name or nil) end
+                UIDropDownMenu_AddButton(item)
+            end
+        end)
+        panel:HookScript("OnShow", function()
+            local current = Macros.ActivePreset() or "none"
+            UIDropDownMenu_SetText(presetDD, current:sub(1, 1):upper() .. current:sub(2))
+        end)
+        Macros.onPresetChanged = function()
+            local current = Macros.ActivePreset() or "none"
+            UIDropDownMenu_SetText(presetDD, current:sub(1, 1):upper() .. current:sub(2))
+        end
+        Macros.onPresetChanged()
     end
 
     -- Add-spell menu: spellbook tabs, then their spells.
@@ -103,6 +135,41 @@ function addon.ConfigSetup.SpellMacros(panel)
         Refresh()
         Status(message or "Pick a spell for each rule.", not message)
     end)
+    Button(panel, "New sequence", 244, -94, 115, function()
+        local e, message = Macros.AddSequence("New sequence")
+        if e then selected = e end
+        Refresh()
+        Status(message or "Add the steps in order.", not message)
+    end)
+
+    -- "Also use" menu shared by the three editors: tick the equipment slots whose on-use item
+    -- the macro should use as well ("/use 13").
+    local useMenu = CreateFrame("Frame", "LunaSpellMacrosUseMenu", panel, "UIDropDownMenuTemplate")
+    local useOwner
+    UIDropDownMenu_Initialize(useMenu, function()
+        local e = useOwner and useOwner.entry()
+        if not e then return end
+        for _, slot in ipairs(Macros.UseSlots) do
+            local item = UIDropDownMenu_CreateInfo()
+            local worn = Macros.SlotItemName(slot[1])
+            item.text = slot[2] .. (worn and (" - " .. worn) or "")
+            item.isNotRadio, item.keepShownOnClick = true, true
+            item.checked = e.use and e.use[slot[1]] and true or false
+            item.func = function()
+                e.use = type(e.use) == "table" and e.use or {}
+                e.use[slot[1]] = (not e.use[slot[1]]) or nil
+                if not next(e.use) then e.use = nil end
+                useOwner.apply()
+            end
+            UIDropDownMenu_AddButton(item)
+        end
+    end, "MENU")
+    local function UseButton(parent, x, y, entry, apply)
+        return Button(parent, "", x, y, 200, function(self)
+            useOwner = { entry = entry, apply = apply }
+            ToggleDropDownMenu(1, nil, useMenu, self, 0, 0)
+        end)
+    end
 
     -- Spell list.
     local scroll = CreateFrame("ScrollFrame", nil, panel, "UIPanelScrollFrameTemplate")
@@ -188,18 +255,20 @@ function addon.ConfigSetup.SpellMacros(panel)
     Check("locked", "Keep my edits", 0, -324 + dy)
     Check("catform", "Shift into Cat Form first", 200, -324 + dy)
 
-    Label(editor, "Macro text", 0, -356 + dy, 300, "LunaFontNormal")
+    local useBtn = UseButton(editor, 0, -352 + dy, function() return selected end, function() Apply() Refresh() end)
+
+    Label(editor, "Macro text", 0, -386 + dy, 300, "LunaFontNormal")
     local previewBg = editor:CreateTexture(nil, "BACKGROUND")
     previewBg:SetColorTexture(.045, .065, .085, 1)
-    previewBg:SetPoint("TOPLEFT", 0, -372 + dy)
+    previewBg:SetPoint("TOPLEFT", 0, -402 + dy)
     previewBg:SetSize(400, 78)
-    local preview = Label(editor, "", 6, -378 + dy, 388)
+    local preview = Label(editor, "", 6, -408 + dy, 388)
     preview:SetTextColor(.9, .94, .97)
 
-    Button(editor, "Pick up", 0, -460 + dy, 100, function()
+    Button(editor, "Pick up", 0, -490 + dy, 100, function()
         if selected then Macros.Pickup(selected) end
     end)
-    Button(editor, "Remove", 110, -460 + dy, 100, function()
+    Button(editor, "Remove", 110, -490 + dy, 100, function()
         if selected then
             LunaUITweaksAPI.Style.Confirm{ key = "LunaSpellMacroRemove", title = "Remove Macro", accept = YES, cancel = NO,
                 text = "Remove " .. tostring(selected.name) .. " and delete its macro?",
@@ -216,7 +285,7 @@ function addon.ConfigSetup.SpellMacros(panel)
         if loading or not selected then return end
         local top = self.top
         value = math.floor(value + .5)
-        selected.rank = (top and value <= top) and value or nil
+        Macros.SetChosenRank(selected, (top and value <= top) and value or nil)
         Apply()
         Refresh()
     end)
@@ -333,6 +402,7 @@ function addon.ConfigSetup.SpellMacros(panel)
         ApplyCombo()
         Refresh()
     end)
+    local comboUse = UseButton(combo, 120, 0, function() return comboSel end, function() ApplyCombo() Refresh() end)
     local summary = Label(combo, "", 0, 0, 420)
     summary:SetTextColor(.35, .9, .76)
     local comboPreviewBg = combo:CreateTexture(nil, "BACKGROUND")
@@ -383,6 +453,9 @@ function addon.ConfigSetup.SpellMacros(panel)
         addRule:ClearAllPoints()
         addRule:SetPoint("TOPLEFT", combo, "TOPLEFT", 0, below)
         addRule:SetEnabled(#rules < MAX_RULES)
+        comboUse:ClearAllPoints()
+        comboUse:SetPoint("TOPLEFT", combo, "TOPLEFT", 120, below)
+        comboUse:SetText(Macros.UseLabel(e))
         summary:ClearAllPoints()
         summary:SetPoint("TOPLEFT", combo, "TOPLEFT", 0, below - 36)
         summary:SetText(Macros.Describe(e))
@@ -403,10 +476,216 @@ function addon.ConfigSetup.SpellMacros(panel)
         remove:SetPoint("TOPLEFT", combo, "TOPLEFT", 110, below - 168)
     end
 
+    -- Sequence editor: an ordered list of spells and items, cast one per press (/castsequence).
+    local MAX_STEPS = Macros.MaxSteps
+    local seqF = CreateFrame("Frame", nil, panel)
+    seqF:SetPoint("TOPLEFT", 250, -128)
+    seqF:SetPoint("BOTTOMRIGHT", -36, 20)
+    seqF:Hide()
+    local seqSel
+    Label(seqF, "Macro name", 0, 0, 120, "LunaFontNormal")
+    local seqName = CreateFrame("EditBox", nil, seqF, "InputBoxTemplate")
+    seqName:SetPoint("TOPLEFT", 6, -22)
+    seqName:SetSize(200, 24)
+    seqName:SetAutoFocus(false)
+    seqName:SetMaxLetters(14)
+    local seqInfo = Label(seqF, "", 220, -27, 200)
+    local function ApplySeq()
+        if not seqSel then return end
+        local ok, message = Macros.Update(seqSel)
+        Status(message or "Macro updated.", ok)
+    end
+    seqName:SetScript("OnEnterPressed", function(self)
+        self:ClearFocus()
+        if seqSel and self:GetText() ~= seqSel.name then
+            local ok, message = Macros.Rename(seqSel, self:GetText())
+            Status(message or "Renamed.", ok)
+            Refresh()
+        end
+    end)
+    seqName:SetScript("OnEscapePressed", function(self) self:ClearFocus(); if seqSel then self:SetText(seqSel.name) end end)
+    Label(seqF, "Each press does the next step, in order. Items are used by name.", 0, -56, 420)
+
+    Label(seqF, "Start over when", 0, -92, 100)
+    local resetDD = CreateFrame("Frame", nil, seqF, "UIDropDownMenuTemplate")
+    resetDD:SetPoint("TOPLEFT", 90, -82)
+    UIDropDownMenu_SetWidth(resetDD, 190)
+    UIDropDownMenu_Initialize(resetDD, function()
+        for _, reset in ipairs(Macros.Resets) do
+            local item = UIDropDownMenu_CreateInfo()
+            item.text = reset.label
+            item.checked = seqSel and (seqSel.reset or "combat") == reset.value
+            item.func = function()
+                if not seqSel then return end
+                seqSel.reset = reset.value
+                UIDropDownMenu_SetText(resetDD, reset.label)
+                ApplySeq()
+                Refresh()
+            end
+            UIDropDownMenu_AddButton(item)
+        end
+    end)
+    local bagsCheck = CreateFrame("CheckButton", nil, seqF, "ChatConfigCheckButtonTemplate")
+    bagsCheck:SetPoint("TOPLEFT", 0, -112)
+    bagsCheck.Text:SetText("Leave out items that aren't in my bags (updates out of combat)")
+    bagsCheck:SetScript("OnClick", function(self)
+        if not seqSel then return end
+        seqSel.bagsOnly = self:GetChecked() and true or nil
+        ApplySeq()
+        Refresh()
+    end)
+
+    local stepRows = {}
+    local function StepRow(i)
+        local row = stepRows[i]
+        if row then return row end
+        row = CreateFrame("Frame", nil, seqF)
+        row:SetSize(420, 26)
+        row:SetPoint("TOPLEFT", 0, -146 - (i - 1) * 26)
+        row.icon = row:CreateTexture(nil, "ARTWORK")
+        row.icon:SetSize(20, 20)
+        row.icon:SetPoint("TOPLEFT", 2, -3)
+        row.text = Label(row, "", 30, -7, 250)
+        row.up = Button(row, "^", 292, -1, 24, function()
+            local steps = seqSel and seqSel.steps
+            if not steps or i < 2 then return end
+            steps[i - 1], steps[i] = steps[i], steps[i - 1]
+            ApplySeq()
+            Refresh()
+        end)
+        row.down = Button(row, "v", 318, -1, 24, function()
+            local steps = seqSel and seqSel.steps
+            if not steps or i >= #steps then return end
+            steps[i + 1], steps[i] = steps[i], steps[i + 1]
+            ApplySeq()
+            Refresh()
+        end)
+        row.remove = Button(row, "X", 344, -1, 24, function()
+            local steps = seqSel and seqSel.steps
+            if not steps then return end
+            table.remove(steps, i)
+            ApplySeq()
+            Refresh()
+        end)
+        row.text:SetWordWrap(false)
+        stepRows[i] = row
+        return row
+    end
+
+    local addSpell = Button(seqF, "Add spell", 0, 0, 100, function(self)
+        pickTarget = function(spell)
+            if not seqSel then return end
+            local ok, message = Macros.AddStep(seqSel, spell, false)
+            if not ok then Status(message) return end
+            ApplySeq()
+            Refresh()
+        end
+        book = Macros.Spellbook()
+        ToggleDropDownMenu(1, nil, menu, self, 0, 0)
+    end)
+    local addGems = Button(seqF, "Add mana gems", 110, 0, 120, function()
+        if not seqSel then return end
+        local count = Macros.AddManaGems(seqSel)
+        Status(count > 0 and ("Added " .. count .. " mana gems, best first.") or "The mana gems are already in the list.", count > 0)
+        ApplySeq()
+        Refresh()
+    end)
+    local itemLabel = Label(seqF, "Add item", 0, 0, 60)
+    local itemBox = CreateFrame("EditBox", nil, seqF, "InputBoxTemplate")
+    itemBox:SetSize(200, 24)
+    itemBox:SetAutoFocus(false)
+    itemBox:SetScript("OnEnterPressed", function(self)
+        self:ClearFocus()
+        if not seqSel or strtrim(self:GetText()) == "" then return end
+        local ok, message = Macros.AddStep(seqSel, self:GetText(), true)
+        Status(message or "Added.", ok)
+        if ok then self:SetText("") ApplySeq() Refresh() end
+    end)
+    itemBox:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
+    local itemHint = Label(seqF, "Type the item's name and press Enter.", 0, 0, 220)
+    local seqUse = UseButton(seqF, 0, 0, function() return seqSel end, function() ApplySeq() Refresh() end)
+    local seqPreviewBg = seqF:CreateTexture(nil, "BACKGROUND")
+    seqPreviewBg:SetColorTexture(.045, .065, .085, 1)
+    local seqPreview = Label(seqF, "", 6, 0, 388)
+    seqPreview:SetTextColor(.9, .94, .97)
+    local seqCounter = Label(seqF, "", 0, 0, 200)
+    local seqPick = Button(seqF, "Pick up", 0, 0, 100, function()
+        if seqSel then Macros.Pickup(seqSel) end
+    end)
+    local seqRemove = Button(seqF, "Remove", 110, 0, 100, function()
+        if not seqSel then return end
+        LunaUITweaksAPI.Style.Confirm{ key = "LunaSpellMacroRemove", title = "Remove Macro", accept = YES, cancel = NO,
+            text = "Remove " .. tostring(seqSel.name) .. " and delete its macro?",
+            data = seqSel, onAccept = function(e)
+                local ok, message = Macros.Remove(e)
+                if ok and selected == e then selected = nil end
+                Refresh()
+                Status(message or "Removed.", ok)
+            end }
+    end)
+
+    local function ShowSequence(e)
+        seqSel = e
+        seqF:SetShown(e ~= nil)
+        if not e then return end
+        if not seqName:HasFocus() then seqName:SetText(e.name) end
+        local state = Macros.Exists(e) and "|cff66ff66ready|r" or "|cffff6666missing|r"
+        seqInfo:SetText(e.macro .. " - " .. state)
+        local resetLabel = "Combat ends"
+        for _, reset in ipairs(Macros.Resets) do if reset.value == (e.reset or "combat") then resetLabel = reset.label end end
+        UIDropDownMenu_SetText(resetDD, resetLabel)
+        bagsCheck:SetChecked(e.bagsOnly)
+        local steps = e.steps or {}
+        for i = 1, MAX_STEPS do
+            local step = steps[i]
+            local row = StepRow(i)
+            row:SetShown(step ~= nil)
+            if step then
+                row.icon:SetTexture(Macros.StepIcon(step))
+                local text = i .. ". " .. step.name
+                if step.item then
+                    local count = Macros.ItemCount(step.name)
+                    text = text .. (count > 0 and (" |cffaaaaaa(" .. count .. ")|r")
+                        or (e.bagsOnly and " |cffff6666(none, left out)|r" or " |cffff6666(none)|r"))
+                end
+                row.text:SetText(text)
+                row.up:SetEnabled(i > 1)
+                row.down:SetEnabled(i < #steps)
+            end
+        end
+        local below = -146 - #steps * 26 - 6
+        local function Put(region, x, y)
+            region:ClearAllPoints()
+            region:SetPoint("TOPLEFT", seqF, "TOPLEFT", x, below + y)
+        end
+        Put(addSpell, 0, 0)
+        Put(addGems, 110, 0)
+        addSpell:SetEnabled(#steps < MAX_STEPS)
+        addGems:SetEnabled(#steps < MAX_STEPS)
+        Put(itemLabel, 0, -34)
+        Put(itemBox, 62, -28)
+        itemBox:SetEnabled(#steps < MAX_STEPS)
+        Put(itemHint, 276, -34)
+        Put(seqUse, 0, -62)
+        seqUse:SetText(Macros.UseLabel(e))
+        Put(seqPreviewBg, 0, -94)
+        seqPreviewBg:SetSize(400, 56)
+        Put(seqPreview, 6, -100)
+        local body = Macros.Build(e)
+        seqPreview:SetText(body)
+        Put(seqCounter, 0, -156)
+        seqCounter:SetText(string.format("%d / 255 characters", #body))
+        seqCounter:SetTextColor(#body > 255 and 1 or .7, #body > 255 and .3 or .7, #body > 255 and .3 or .7)
+        Put(seqPick, 0, -176)
+        Put(seqRemove, 110, -176)
+    end
+
     local function ShowEditor(e)
-        editor:SetShown(e ~= nil and not e.combo)
+        local plain = e ~= nil and not e.combo and not e.sequence
+        editor:SetShown(plain)
         ShowCombo(e and e.combo and e or nil)
-        if not e or e.combo then return end
+        ShowSequence(e and e.sequence and e or nil)
+        if not plain then return end
         loading = true
         local spell = book[e.name]
         icon:SetTexture(Macros.Icon(spell and spell.id))
@@ -429,20 +708,23 @@ function addon.ConfigSetup.SpellMacros(panel)
             slider:SetMinMaxValues(1, top + 1)
             if slider.Low then slider.Low:SetText("1") end
             if slider.High then slider.High:SetText("Max") end
-            slider:SetValue(e.rank and math.min(e.rank, top) or top + 1)
-            local rank = e.rank or top
-            rankCaption:SetText(e.rank and ("Rank " .. e.rank .. " of " .. top) or ("Rank: Max (currently " .. top .. ")"))
+            local chosen, preset = Macros.ChosenRank(e), Macros.ActivePreset()
+            slider:SetValue(chosen and math.min(chosen, top) or top + 1)
+            local rank = chosen or top
+            rankCaption:SetText((chosen and ("Rank " .. chosen .. " of " .. top) or ("Rank: Max (currently " .. top .. ")"))
+                .. (preset and ("  |cff59e6c2[" .. preset .. "]|r") or ""))
             local text = Macros.Cost(spell.ids[rank])
             cost:SetText(text and ("Cost: " .. text) or "")
         elseif not Macros.hasRanks then
             rankCaption:SetText("")
         else
-            rankCaption:SetText(spell and "This spell has no ranks." or "Rank: " .. (e.rank or "Max"))
+            rankCaption:SetText(spell and "This spell has no ranks." or "Rank: " .. (Macros.ChosenRank(e) or "Max"))
         end
         checks.instanceMax:SetShown(Macros.hasRanks)
-        SetEnabled("instanceMax", top ~= nil or e.rank ~= nil)
+        SetEnabled("instanceMax", top ~= nil or Macros.ChosenRank(e) ~= nil)
         checks.instanceMax:SetChecked(e.instanceMax)
         UIDropDownMenu_SetText(kindDD, KindLabel(e.kind))
+        useBtn:SetText(Macros.UseLabel(e))
 
         local kind, ground = e.kind or "none", e.cursor
         local targeted = kind ~= "none" and not ground
@@ -458,7 +740,7 @@ function addon.ConfigSetup.SpellMacros(panel)
             if key ~= "instanceMax" then b:SetChecked(e[key]) end
         end
         preview:SetText(Macros.Build(e, Macros.EffectiveRank(e))
-            .. (Macros.InGroupInstance() and e.instanceMax and e.rank and "\n|cffaaaaaa(max rank while in a group instance)|r" or ""))
+            .. (Macros.InGroupInstance() and e.instanceMax and Macros.ChosenRank(e) and "\n|cffaaaaaa(max rank while in a group instance)|r" or ""))
         loading = false
     end
 
@@ -488,14 +770,19 @@ function addon.ConfigSetup.SpellMacros(panel)
         row.entry = e
         row:SetPoint("TOPLEFT", 0, -(index - 1) * 26)
         local spell = book[e.name]
-        if e.combo then
+        if e.sequence then
+            row.icon:SetTexture(Macros.StepIcon(e.steps and e.steps[1]))
+            row.text:SetText(e.name .. " |cffaaaaaa(" .. #(e.steps or {}) .. ")|r")
+            row.text:SetTextColor(1, 1, 1)
+        elseif e.combo then
             local first = e.rules and e.rules[1] and e.rules[1].name and book[e.rules[1].name]
             row.icon:SetTexture(Macros.Icon(first and first.id))
             row.text:SetText(e.name .. " |cffaaaaaa(" .. #(e.rules or {}) .. ")|r")
             row.text:SetTextColor(1, 1, 1)
         else
             row.icon:SetTexture(Macros.Icon(spell and spell.id))
-            local rank = e.rank and (" |cffaaaaaaR" .. e.rank .. "|r") or ""
+            local chosen = Macros.ChosenRank(e)
+            local rank = chosen and (" |cffaaaaaaR" .. chosen .. "|r") or ""
             row.text:SetText(e.name .. rank)
             if spell then row.text:SetTextColor(1, 1, 1) else row.text:SetTextColor(1, .4, .4) end
         end

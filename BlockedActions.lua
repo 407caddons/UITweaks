@@ -81,3 +81,32 @@ end
 
 addon.EventBus.Register("ADDON_ACTION_BLOCKED", function(event, who, func) Blocked.Record(event, who, func) end, "BlockedActions")
 addon.EventBus.Register("ADDON_ACTION_FORBIDDEN", function(event, who, func) Blocked.Record(event, who, func) end, "BlockedActions")
+
+-- Taint log reminder: a small red note at the top of the screen while the
+-- taintLog console variable is on (it slows the game and grows Logs/taint.log).
+local noteFrame
+local function TaintLogOn()
+    local get = (C_CVar and C_CVar.GetCVar) or GetCVar
+    local value = get and get("taintLog")
+    return value ~= nil and value ~= "0" and value ~= 0
+end
+function Blocked.UpdateTaintNote()
+    local on = TaintLogOn()
+    if not on and not noteFrame then return end
+    if not noteFrame then
+        noteFrame = CreateFrame("Frame", nil, UIParent)
+        noteFrame:SetSize(200, 16)
+        noteFrame:SetPoint("TOP", UIParent, "TOP", 0, -34)
+        noteFrame:SetFrameStrata("HIGH")
+        local text = noteFrame:CreateFontString(nil, "OVERLAY", "LunaFontNormalSmall")
+        text:SetPoint("CENTER")
+        text:SetText("|cffff5555TAINT LOG ON|r  |cff999999/console taintLog 0|r")
+        noteFrame:SetWidth(text:GetStringWidth() + 8)
+    end
+    noteFrame:SetShown(on)
+end
+for _, event in ipairs({ "PLAYER_ENTERING_WORLD", "CVAR_UPDATE", "PLAYER_REGEN_ENABLED" }) do
+    if not (C_EventUtils and C_EventUtils.IsEventValid) or C_EventUtils.IsEventValid(event) then
+        addon.EventBus.Register(event, Blocked.UpdateTaintNote, "BlockedActions")
+    end
+end
