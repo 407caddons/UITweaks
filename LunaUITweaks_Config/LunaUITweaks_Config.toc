@@ -2,7 +2,7 @@
 ## Title: |cff00ff96Luna's UI Tweaks|r - Config
 ## Notes: Load-on-demand configuration UI for Luna's UI Tweaks
 ## Author: 407c
-## Version: 1.43.0
+## Version: 1.44.0
 ## Dependencies: LunaUITweaks
 ## LoadOnDemand: 1
 ## X-Part-Of: LunaUITweaks
@@ -38,6 +38,7 @@ config\panels\TankDebuffsPanel.lua
 config\panels\BuffAlertsPanel.lua
 config\panels\ProcAlertsPanel.lua
 config\panels\SpellMacrosPanel.lua
+config\panels\MailRulesPanel.lua
 config\panels\CooldownManagerPanel.lua
 config\panels\NameplatesPanel.lua
 config\panels\CompactGroupFinderPanel.lua

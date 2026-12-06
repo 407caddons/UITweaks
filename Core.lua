@@ -608,6 +608,7 @@ local function OnEvent(self, event, ...)
                 enabled = false, combatOnly = true, outputChannel = "Master",
                 rules = {}, discovered = {},
             },
+            mailRules = { enabled = true, nextID = 0, rules = {}, expiryAlert = true, expiryDays = 5, expiry = {}, expiryNew = {} }, -- MailRules.lua: UIThingsDB.mailRules.rules
             autoTrade = { enabled = false, highlight = true, fullPartyOnly = false, healerStacks = 1, otherStacks = 1, itemName = "Conjured Water" },
             castProcs = { enabled = false, outputChannel = "Master", rules = {} },
             buffAlerts = {

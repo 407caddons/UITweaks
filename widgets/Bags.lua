@@ -13,33 +13,20 @@ local function SaveCurrentGold()
     UIThingsDB.widgets.bags.goldData[key] = gold
 end
 
--- Slots in the character bank's general bags (reagent and other special bags left out). Counted
--- while the bank is available and remembered per character, since the bank can't be read away
--- from it. Returns nil until it has been seen once.
-local function GeneralBankSlots()
-    local ids = {}
-    if C_Bank and C_Bank.FetchPurchasedBankTabData and Enum.BankType and Enum.BankType.Character
-        and C_Bank.CanViewBank and C_Bank.CanViewBank(Enum.BankType.Character) then
-        for _, tab in ipairs(C_Bank.FetchPurchasedBankTabData(Enum.BankType.Character) or {}) do ids[#ids + 1] = tab.ID end
-    elseif not (C_Bank and C_Bank.FetchPurchasedBankTabData) and BankFrame and BankFrame:IsShown() then
-        ids[1] = BANK_CONTAINER or -1
-        local first = (NUM_BAG_SLOTS or 4) + 1
-        for bag = first, first + (GetNumBankSlots and select(1, GetNumBankSlots()) or 0) - 1 do ids[#ids + 1] = bag end
-    end
-    local db = UIThingsDB.widgets.bags
-    db.bankSlots = type(db.bankSlots) == "table" and db.bankSlots or {}
-    local key = GetCharacterKey()
-    if #ids > 0 then
-        local total = 0
-        for _, bag in ipairs(ids) do
-            local _, family = C_Container.GetContainerNumFreeSlots(bag)
-            if not (family and family ~= 0) and not (Enum.BagIndex and bag == Enum.BagIndex.ReagentBag) then
-                total = total + (C_Container.GetContainerNumSlots(bag) or 0)
-            end
+-- Free and total slots per kind of bag: regular, reagent and special (quiver, soul, profession...).
+local function BagSpace()
+    local space = { bags = { 0, 0 }, reagent = { 0, 0 }, special = { 0, 0 } }
+    local reagentBag = Enum and Enum.BagIndex and Enum.BagIndex.ReagentBag
+    local last = math.max(NUM_BAG_SLOTS or 4, type(reagentBag) == "number" and reagentBag or 0)
+    for bag = 0, last do
+        local free, family = C_Container.GetContainerNumFreeSlots(bag)
+        local size = C_Container.GetContainerNumSlots(bag)
+        if type(free) == "number" and type(size) == "number" and size > 0 then
+            local kind = (bag == reagentBag) and "reagent" or ((family and family ~= 0) and "special" or "bags")
+            space[kind][1], space[kind][2] = space[kind][1] + free, space[kind][2] + size
         end
-        db.bankSlots[key] = total
     end
-    return db.bankSlots[key]
+    return space
 end
 
 table.insert(Widgets.moduleInits, function()
@@ -54,7 +41,7 @@ table.insert(Widgets.moduleInits, function()
         end
     end
 
-    local function OnBankChange()
+    local function OnBagChange()
         if UIThingsDB.widgets.bags.enabled then bagFrame:UpdateContent() end
     end
 
@@ -62,15 +49,11 @@ table.insert(Widgets.moduleInits, function()
         if enabled then
             EventBus.Register("PLAYER_MONEY", OnGoldUpdate, "W:Bags")
             EventBus.Register("PLAYER_ENTERING_WORLD", OnGoldUpdate, "W:Bags")
-            for _, event in ipairs({ "BANKFRAME_OPENED", "BANK_TABS_CHANGED", "PLAYERBANKSLOTS_CHANGED" }) do
-                pcall(EventBus.Register, event, OnBankChange, "W:Bags")
-            end
+            EventBus.Register("BAG_UPDATE_DELAYED", OnBagChange, "W:Bags")
         else
             EventBus.Unregister("PLAYER_MONEY", OnGoldUpdate)
             EventBus.Unregister("PLAYER_ENTERING_WORLD", OnGoldUpdate)
-            for _, event in ipairs({ "BANKFRAME_OPENED", "BANK_TABS_CHANGED", "PLAYERBANKSLOTS_CHANGED" }) do
-                EventBus.Unregister(event, OnBankChange)
-            end
+            EventBus.Unregister("BAG_UPDATE_DELAYED", OnBagChange)
         end
     end
 
@@ -100,6 +83,16 @@ table.insert(Widgets.moduleInits, function()
         local goldText = addonTable.Core.FormatMoney(currentGold)
         local currentKey = GetCharacterKey()
         GameTooltip:AddLine("Gold: " .. goldText, 1, 1, 1)
+
+        local space = BagSpace()
+        for _, row in ipairs({ { "Bags", "bags" }, { "Reagent bag", "reagent" }, { "Special bags", "special" } }) do
+            local free, size = space[row[2]][1], space[row[2]][2]
+            if size > 0 then
+                local r, g, bl = 1, 1, 1
+                if free == 0 then r, g, bl = 1, .3, .3 end
+                GameTooltip:AddDoubleLine(row[1] .. " free:", string.format("%d / %d", free, size), 1, .82, 0, r, g, bl)
+            end
+        end
 
         -- Show other toons' gold (sorted descending)
         local goldData = UIThingsDB.widgets.bags.goldData or {}
@@ -173,8 +166,7 @@ table.insert(Widgets.moduleInits, function()
         local copper = GetMoney()
         local gold = math.floor(copper / 10000)
         local silver = math.floor((copper % 10000) / 100)
-        local slots = GeneralBankSlots()
-        local suffix = slots and (" (" .. slots .. ")") or ""
+        local suffix = " (" .. BagSpace().bags[1] .. ")"
         if gold >= 10000 then
             self.text:SetFormattedText("%sg%s", addonTable.Core.AbbreviateNumber(gold), suffix)
         elseif gold >= 1 then

@@ -249,7 +249,7 @@ function addonTable.ConfigSetup.AddonVersions(panel, tab, configWindow)
         {"widgets", "bags", "goldData"}, {"widgets", "bags", "bankSlots"}, {"widgets", "jumps", "lifetime"},
         {"widgets", "respecTalents", "characters"}, {"widgets", "respecLegacy", "characters"},
         {"gearReview", "ignored"}, {"mplusTimer", "runHistory"}, {"combat", "reminders", "consumableUsage"},
-        {"encounterBars", "flights"},
+        {"encounterBars", "flights"}, {"mailRules", "rules"}, {"mailRules", "expiry"}, {"mailRules", "expiryNew"},
         -- The Session Stats widget keeps the running session (and who it belongs to) next to its settings.
         {"widgets", "sessionStats", "charKey"}, {"widgets", "sessionStats", "sessionStart"},
         {"widgets", "sessionStats", "lastSeen"}, {"widgets", "sessionStats", "goldAtLogin"},
