@@ -111,12 +111,31 @@ function Macros.SlotItemName(slot)
     return type(link) == "string" and link:match("%[(.-)%]") or nil
 end
 
--- "/use <slot>" lines for the slots ticked in e.use, in the order of UseSlots.
+-- Racial abilities a macro can also cast ("/cast Blood Fury"), by English spell name. The macro editor
+-- offers the ones this character's spellbook has; e.use["racial:<name>"] ticks one.
+Macros.Racials = {
+    "Blood Fury", "Berserking", "Arcane Torrent", "Fireblood", "Lights Judgment", "Ancestral Call", "Bag of Tricks",
+    "War Stomp", "Stoneform", "Will of the Forsaken", "Shadowmeld", "Escape Artist", "Every Man for Himself",
+    "Gift of the Naaru", "Perception", "Cannibalize", "Quaking Palm", "Darkflight", "Rocket Jump", "Regeneratin'",
+}
+-- Racials in this character's spellbook, in the order of Macros.Racials.
+function Macros.KnownRacials()
+    local book, out = Macros.Spellbook(), {}
+    for _, name in ipairs(Macros.Racials) do
+        if book[name] then out[#out + 1] = name end
+    end
+    return out
+end
+
+-- "/use <slot>" and "/cast <racial>" lines for what e.use ticks: slots in the order of UseSlots, then racials.
 local function UseLines(e)
     local lines = {}
     if type(e.use) ~= "table" then return lines end
     for _, slot in ipairs(Macros.UseSlots) do
         if e.use[slot[1]] then lines[#lines + 1] = "/use " .. slot[1] end
+    end
+    for _, name in ipairs(Macros.Racials) do
+        if e.use["racial:" .. name] then lines[#lines + 1] = "/cast " .. name end
     end
     return lines
 end
@@ -127,8 +146,11 @@ function Macros.UseLabel(e)
     for _, slot in ipairs(Macros.UseSlots) do
         if type(e.use) == "table" and e.use[slot[1]] then names[#names + 1] = slot[2] end
     end
+    for _, name in ipairs(Macros.Racials) do
+        if type(e.use) == "table" and e.use["racial:" .. name] then names[#names + 1] = name end
+    end
     if #names == 0 then return "Also use: nothing" end
-    if #names > 3 then return "Also use: " .. #names .. " slots" end
+    if #names > 3 then return "Also use: " .. #names .. " extras" end
     return "Also use: " .. table.concat(names, ", ")
 end
 

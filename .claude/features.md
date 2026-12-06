@@ -1,4 +1,4 @@
-# Feature ideas — 2026-11-27 (focus: WoW Forever, Retail kept in mind)
+# Feature ideas — 2026-11-27 (updated 2026-12-06) (focus: WoW Forever, Retail kept in mind)
 
 No earlier file existed, so everything here is **[NEW]**. Ideas avoid needing a shipped database where possible; where one would be needed, it's called out.
 
@@ -41,3 +41,20 @@ No earlier file existed, so everything here is **[NEW]**. Ideas avoid needing a 
 | 20 | **`/luit debug` hub:** one place to toggle the scattered diagnostics (`/greeddebug`, `/sw debug`, blocked actions; `/lunacastdebug`, `/lunatankdebug` and `/luitautoopen` were removed 2026-11-29) | F+R | Easy | See code review Medium #7 |
 | 21 | **Shared `Style.Dialog`**, and moving remaining StaticPopups to it (`/rl`, Bags deposit, Warehousing, Talent Manager, bonus roll) | F+R | Medium | Removes a class of taint (code review High #1, Medium #4) |
 | 22 | **"What's new on Forever" first-run page** after an update, listing new Forever-only features | F | Easy | Spell Macros, Bar Saver, Spawn Watch and Dungeon Progress are easy to miss |
+
+## Added 2026-12-06
+
+Done since the last update: **#1 presets** (12-05), **respec cost widgets** (12-05), **racial abilities in Spell Macros** (12-06), the **taint-log on-screen note** (12-05) and the bag-key reload-in-combat fix.
+
+| # | Idea | Client | Ease | Notes |
+|---|---|---|---|---|
+| 23 | **Spell Macros: trinkets and potions by name** in "Also use" (e.g. a health potion line), not just equipment slots and racials | F+R | Easy | Same `e.use` table with another key prefix; item names resolved from the bags, like the sequence item steps |
+| 24 | **Spell Macros: racials by spell ID** so they work on non-English clients | F+R | Easy | Replace the English name list with IDs and resolve names at build time (code review 12-06 Low #6) |
+| 25 | **Respec widgets: confirm and expose the step rule** — a `stepDays` field on the widget settings page, and a "last seen cost" note if the game shows it | F | Easy | The weekly rule is assumed. Needs one in-game confirmation first |
+| 26 | **Spell Macros preset widget** (Solo / Group / Raid) shown on screen, click to cycle | F | Easy | Same as widgets #1; `/lunaranks` already does the switching |
+| 27 | **Auto-switch rank preset** on entering a party or raid, back to Solo on leaving | F | Easy | `GROUP_ROSTER_UPDATE` plus `IsInRaid`; out of combat only, since it rewrites macros. Opt-in |
+| 28 | **Settings "What changed" summary after an update** (the Forever-only page in #22, now also listing Respec, Presets, Racials) | F+R | Easy | Merge with #22 |
+| 29 | **Performance panel in the config window** showing the `/luit perf` CPU and memory table | F+R | Medium | Data already exists in `Profiler.lua`; useful when someone reports "the core addon uses a lot of memory" |
+| 30 | **Taint log helper:** after a session with the taint note on, list the new `taintlog` lines naming Luna | F+R | Medium | Needs reading a log file the game writes, which addons cannot do; a better fit is a reminder to attach `/luit blocked` output |
+
+**Quickest wins right now:** #23, #26, #27, then the existing #9 trainer helper, #17 group buffs expiring, #16 spawn watch list.

@@ -192,3 +192,44 @@ None found.
 
 ## Memory / performance summary
 No leaks found in the new code. Per-event costs added since the last review are small: Auto Trade runs only while a trade is open; Spell Macros work runs on bag batches (0.5 s) and combat end; the bank-slot count runs on gold changes. The two worth tightening are #3 (spell lookups per aura event) and #4 (spellbook scans per page refresh).
+
+
+---
+
+# Review — 2026-12-06 (rank presets, taint note, respec widgets, bag-key reload fix, racials in Spell Macros, debug removal)
+
+Scope: everything since the 2026-12-05 review (v1.41.0, v1.42.0 and the uncommitted racials change), read in full: `widgets/Respec.lua`, the preset and racial code in `SpellMacros.lua` and its panel, `BlockedActions.lua` (taint note), `LunaUITweaks_Bags/Views.lua` (combat binder). Earlier today: a Retail-compatibility read and a memory/CPU review (no leaks). The full suite is green. No fixes were made while writing this.
+
+## High
+None found.
+
+## Medium
+
+### 1. [NEW] Respec widgets can log a false respec when talent points are only *staged* — `widgets/Respec.lua` `Watch`
+- A respec is inferred from "points spent fell". On a trait tree, un-picking a node in the talent window before committing may already lower `currency.spent` in the active config, and `TRAIT_CONFIG_UPDATED` fires on each edit. That would reset the timer to "now" and print the respec line for an edit that was never committed (and cancelling would raise it again, so the false time stays).
+- **Fix:** ignore changes while the talent frame has uncommitted edits (e.g. `C_Traits.ConfigHasStagedChanges(configID)` if present on Forever), or require the drop to persist across two checks. In-game check: pick and un-pick a node and see whether the chat line appears.
+- Related, by design: a respec done while the addon is not loaded (or on first login after install) is not seen, which is what `/lunarespec` is for.
+
+### 2. [NEW] The weekly step rule is still unconfirmed — `widgets/Respec.lua` (`stepDays`)
+Not a code defect, but the widgets show a countdown for a rule we could not verify (a web search found no source for either weekly or 30 days). Until someone confirms it in-game, the tooltip should say "assumed". `widgets.<key>.stepDays` already exists to change it; it has no UI.
+
+## Low
+
+3. **[NEW] `BuffAlerts.RememberAura` writes `db.knownAuras[tostring(id)] = true` on every aura it sees** (a string allocation and a table write each time) and the table only ever grows in SavedVariables. Check `knownAuras[key]` first and cap the size (or drop entries not seen for a while). Memory review 2026-12-06 flagged this as the only unbounded growth.
+4. **[NEW] Widgets rebuild their text string every second** whether or not the value changed (1 s ticker in `Widgets.lua`). A last-text compare before `SetText` would stop the font-string layout work for the many static widgets. Measure first with `/luit perf`.
+5. **[NEW] `Macros.KnownRacials()` walks the whole spellbook each time the "Also use" menu opens** (`SpellMacros.lua:122`), and the panel calls `Macros.Spellbook()` in five more places per refresh (`SpellMacrosPanel.lua:96,129,380,598,810`). Same shape as 2026-12-05 #4. Pass the `book` the panel already built.
+6. **[NEW] Racial names are English-only** (`Macros.Racials`). On a non-English client no racial is listed; the macro would also need the localized name. Use spell IDs and `C_Spell.GetSpellName` (or `GetSpellInfo`) to resolve names, like the rest of the spellbook code.
+7. **[NEW] A racial on the global cooldown cannot fire in the same press as the main cast** (e.g. Gift of the Naaru, Will of the Forsaken). Not a bug in the macro text, but the "Also use" menu does not say so; consider a one-line hint on those entries.
+8. **[NEW] `Blocked.UpdateTaintNote` relies on `CVAR_UPDATE`,** which may not fire on Forever; it also refreshes on login and combat end, so the worst case is a note that lags until the next of those. Unverified in-game.
+
+## Verified / good
+- `Views.lua`: the combat binder is now correct in all three orders (reload in combat, combat start, combat end); the snippet is shared between `_onstate-combat` and the re-run, so they cannot drift. The earlier temporary debug code is gone.
+- Presets: `ChosenRank`/`SetChosenRank`/`EffectiveRank` all go through the same preset lookup (0 = max), `/lunaranks` validates the name, and nothing writes ranks while in combat.
+- Respec data is per character and stripped from exports (`localOnly`).
+- The removed diagnostics (`/vendorlist`, `/luit debug loot`, `/luitoverlaps`) leave no references (grep clean), which closes 2026-12-05 #5.
+
+## Status of the 2026-12-05 items
+- **Still open (unchanged):** #2 Cast Procs baseline when the proc is already up, #3 `ResolveID` cache (`CastProcs.lua:19`), #4 spellbook scans per panel refresh (see Low #5 above), #6 `widgets/Bags.lua` tab list per `PLAYER_MONEY`, #7 `AddManaGems` forcing `bagsOnly`, #8 `SyncAll` on every loading screen, #9 `BAG_UPDATE_DELAYED` page refresh, #10 AutoTrade stale `Step` timer, #11 AutoTrade keyboard frame, #12 `SaveRule` nil guard.
+- **Closed:** #1 (done 12-05), #5 (debug removed 12-06).
+- **Older, still true:** `Warehousing.lua:10` unused `autoBuyConfirmText`; `TalentManager` `for`-variable assignment; Forever auto-greed confirm for soulbound items; consolidation #3/#4/#5.
+- **In-game checks outstanding:** Auto Trade, rank presets, sequences and `/use`, racials, bank-slot count, taint note, respec widgets (the talent widget depends on the trait currency `spent` field).

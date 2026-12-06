@@ -163,6 +163,21 @@ function addon.ConfigSetup.SpellMacros(panel)
             end
             UIDropDownMenu_AddButton(item)
         end
+        -- Racial abilities this character knows (Blood Fury, Berserking, ...).
+        for _, racial in ipairs(Macros.KnownRacials()) do
+            local item = UIDropDownMenu_CreateInfo()
+            local key = "racial:" .. racial
+            item.text = "Racial - " .. racial
+            item.isNotRadio, item.keepShownOnClick = true, true
+            item.checked = e.use and e.use[key] and true or false
+            item.func = function()
+                e.use = type(e.use) == "table" and e.use or {}
+                e.use[key] = (not e.use[key]) or nil
+                if not next(e.use) then e.use = nil end
+                useOwner.apply()
+            end
+            UIDropDownMenu_AddButton(item)
+        end
     end, "MENU")
     local function UseButton(parent, x, y, entry, apply)
         return Button(parent, "", x, y, 200, function(self)
