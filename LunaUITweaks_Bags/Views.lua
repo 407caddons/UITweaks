@@ -201,6 +201,7 @@ function Bags.RefreshCloseBindings()
             binder:SetAttribute("open-key-" .. count, keys[i])
         end
         binder:SetAttribute("open-key-count", count)
+        binder:Execute('local newstate = self:GetAttribute("state-combat")\n' .. binder.bindOpenKeys)
     end
     if view:IsShown() then view:Execute(view:GetAttribute("_onshow")) end
 end
@@ -253,13 +254,17 @@ local function NewView(name, parent, isBank)
             if inventory:IsShown() then inventory:Hide() else inventory:Show() end
         ]])
         local binder = CreateFrame("Frame", nil, UIParent, "SecureHandlerStateTemplate")
-        binder:SetAttribute("_onstate-combat", [[
+        -- Also run by RefreshCloseBindings: after a reload in combat the state driver reports "combat"
+        -- at once, before the keys are stored, so the keys must be bound when they arrive.
+        local bindOpenKeys = [[
             self:ClearBindings()
             if newstate ~= "combat" then return end
             for i = 1, self:GetAttribute("open-key-count") or 0 do
                 self:SetBindingClick(true, self:GetAttribute("open-key-" .. i), "LunaUITweaks_BagsSecureToggle", "LeftButton")
             end
-        ]])
+        ]]
+        binder:SetAttribute("_onstate-combat", bindOpenKeys)
+        binder.bindOpenKeys = bindOpenKeys
         RegisterStateDriver(binder, "combat", "[combat] combat; peace")
         view.combatBinder = binder
     end

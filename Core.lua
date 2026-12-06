@@ -802,6 +802,8 @@ local function OnEvent(self, event, ...)
                 wheeCheck = { enabled = false, point = "CENTER", x = 0, y = -700, condition = "nocombat" },
                 pullTimer = { enabled = false, point = "CENTER", x = 0, y = -720, condition = "group" },
                 deadGroup = { enabled = false, point = "CENTER", x = 0, y = -740, condition = "group" },
+                respecTalents = { enabled = false, point = "CENTER", x = 0, y = -780, condition = "always", characters = {} },
+                respecLegacy = { enabled = false, point = "CENTER", x = 0, y = -800, condition = "always", characters = {} },
                 jumps = { enabled = false, point = "CENTER", x = 0, y = -760, condition = "always", lifetime = {}, postChampions = false },
             },
             castBar = {

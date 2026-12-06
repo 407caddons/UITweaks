@@ -2,7 +2,7 @@
 ## Title: |cff00ff96Luna's UI Tweaks|r
 ## Notes: UI enhancements for WoW Forever
 ## Author: 407c
-## Version: 1.41.0
+## Version: 1.42.0
 ## X-Curse-Project-ID: 1450486
 ## SavedVariables: UIThingsDB, LunaUITweaks_TalentReminders, LunaUITweaks_ReagentData, LunaUITweaks_QuestReminders, LunaUITweaks_WarehousingData, LunaUITweaks_CharacterData
 ## SavedVariablesPerCharacter:
@@ -109,6 +109,7 @@ widgets\Lockouts.lua
 widgets\XPRep.lua
 widgets\Haste.lua
 widgets\ManaRegen.lua
+widgets\Respec.lua
 widgets\Crit.lua
 widgets\WaypointDistance.lua
 widgets\AddonComm.lua

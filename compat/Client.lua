@@ -11,7 +11,7 @@ local disabledWidgets = {keystone = true, mythicRating = true, vault = true, tel
 local foreverLogKeys = {dungeons = true, raids = true}
 local disabledQoL = {movement = true, movementTts = true, timeSpiral = true, gateway = true, battleRes = true}
 function Client.Supports(feature) return not Client.isForever or not disabled[feature] end
-local foreverWidgets = {manaRegen = true}
+local foreverWidgets = {manaRegen = true, respecTalents = true, respecLegacy = true}
 function Client.SupportsWidget(key)
     if Client.isForever then return not disabledWidgets[key] end
     return not foreverWidgets[key]

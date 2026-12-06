@@ -662,6 +662,7 @@ function addon.ConfigSetup.SpellMacros(panel)
         Put(addGems, 110, 0)
         addSpell:SetEnabled(#steps < MAX_STEPS)
         addGems:SetEnabled(#steps < MAX_STEPS)
+        addGems:SetShown(Macros.hasRanks) -- conjured mana gems no longer exist on Retail
         Put(itemLabel, 0, -34)
         Put(itemBox, 62, -28)
         itemBox:SetEnabled(#steps < MAX_STEPS)

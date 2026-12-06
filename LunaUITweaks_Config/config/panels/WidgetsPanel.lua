@@ -204,6 +204,8 @@ function addonTable.ConfigSetup.Widgets(panel, tab, configWindow)
         { key = "pullTimer",        label = "Pull Timer" },
         { key = "deadGroup",        label = "Dead Group Members" },
         { key = "jumps",            label = "Jump Counter" },
+        { key = "respecTalents",    label = "Respec Cost Timer: Talents (Forever)" },
+        { key = "respecLegacy",     label = "Respec Cost Timer: Legacy Talents (Forever)" },
     }
 
     if addonTable.Client then
