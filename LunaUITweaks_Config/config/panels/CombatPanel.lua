@@ -17,7 +17,7 @@ function addonTable.ConfigSetup.Combat(panel, tab, configWindow)
     scrollFrame:SetPoint("BOTTOMRIGHT", -30, 0)
 
     local child = CreateFrame("Frame", nil, scrollFrame)
-    child:SetSize(600, 750) -- Width will be adjusted, Height enough for content
+    child:SetSize(600, 770) -- Width will be adjusted, Height enough for content
     scrollFrame:SetScrollChild(child)
 
     -- Auto-adjust width
@@ -386,4 +386,21 @@ function addonTable.ConfigSetup.Combat(panel, tab, configWindow)
             addonTable.Core.Log("Combat", "Consumable usage history cleared", 1)
         end
     end)
+
+    -- Blizzard's own floating combat numbers
+    Helpers.CreateSectionHeader(child, "Blizzard Combat Numbers", -672)
+    local hideNumbers = CreateFrame("CheckButton", "UIThingsHideBlizzardNumbers", child, "ChatConfigCheckButtonTemplate")
+    hideNumbers:SetPoint("TOPLEFT", 20, -696)
+    hideNumbers:SetHitRectInsets(0, -330, 0, 0)
+    _G[hideNumbers:GetName() .. "Text"]:SetText("Turn off Blizzard's floating damage and healing numbers")
+    hideNumbers:SetChecked(UIThingsDB.combatNumbers and UIThingsDB.combatNumbers.hide)
+    hideNumbers:SetScript("OnClick", function(self)
+        UIThingsDB.combatNumbers.hide = not not self:GetChecked()
+        if addonTable.Combat and addonTable.Combat.ApplyBlizzardNumbers then addonTable.Combat.ApplyBlizzardNumbers() end
+    end)
+    local numbersNote = child:CreateFontString(nil, "OVERLAY", "LunaFontDisableSmall")
+    numbersNote:SetPoint("TOPLEFT", 48, -722)
+    numbersNote:SetWidth(520)
+    numbersNote:SetJustifyH("LEFT")
+    numbersNote:SetText("Switches off the game's own numbers over targets and you. Unticking puts them back as they were.")
 end

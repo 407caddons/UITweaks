@@ -53,7 +53,7 @@ end
 
 -- Up to "count" matching stacks as {bag, slot, itemID, count}, largest first; a stack still locked
 -- (just moved, the server has not confirmed) is not offered but counted in the second result.
-function AutoTrade.FindStacks(wanted, count)
+function AutoTrade.FindStacks(wanted, count, maxCount)
     local found, locked = {}, 0
     for bag = 0, (NUM_BAG_SLOTS or 4) do
         for slot = 1, C_Container.GetContainerNumSlots(bag) do
@@ -63,7 +63,7 @@ function AutoTrade.FindStacks(wanted, count)
                 if AutoTrade.Matches(name, wanted) then
                     if info.isLocked then
                         locked = locked + 1
-                    else
+                    elseif not maxCount or (info.stackCount or 1) <= maxCount then
                         found[#found + 1] = {bag = bag, slot = slot, itemID = info.itemID, count = info.stackCount or 1}
                     end
                 end
@@ -78,6 +78,23 @@ function AutoTrade.FindStacks(wanted, count)
     for i = #found, (count or 1) + 1, -1 do found[i] = nil end
     return found, locked
 end
+
+-- Total count of matching items in your bags (locked stacks included).
+function AutoTrade.TotalCount(wanted)
+    local total = 0
+    for bag = 0, (NUM_BAG_SLOTS or 4) do
+        for slot = 1, C_Container.GetContainerNumSlots(bag) do
+            local info = C_Container.GetContainerItemInfo(bag, slot)
+            if info and info.itemID then
+                local name = info.itemName or C_Item.GetItemNameByID(info.itemID)
+                if AutoTrade.Matches(name, wanted) then total = total + (info.stackCount or 1) end
+            end
+        end
+    end
+    return total
+end
+
+AutoTrade.keepForSelf = 20 -- you always keep this many; only whole stacks of the surplus are offered
 
 -- Stacks this partner gets (1 to 6, one per trade slot): the healer setting for anyone with the
 -- healer role, the other setting for everyone else.
@@ -194,7 +211,7 @@ function Step()
     if active.placedCount >= active.stacks then Finish() return end
     local slot = AutoTrade.FreeTradeSlot()
     if not slot then Finish() return end
-    local stacks, locked = AutoTrade.FindStacks(db.itemName, 1)
+    local stacks, locked = AutoTrade.FindStacks(db.itemName, 1, active.surplus)
     local stack = stacks[1]
     if not stack then
         if locked > 0 and GetTime() - active.startedAt < SETTLE_WAIT then
@@ -223,6 +240,7 @@ function Step()
         return
     end
     active.placedCount = active.placedCount + 1
+    active.surplus = active.surplus - stack.count
     C_Timer.After(0.15, Step)
 end
 
@@ -234,7 +252,9 @@ local function OnShow()
     local name = UnitName("NPC") or UnitName("npc")
     local unit = GroupUnit(name)
     if not (unit and AutoTrade.UsesMana(unit)) then return end
-    active = { name = name, stacks = AutoTrade.StacksFor(unit), placedCount = 0, startedAt = GetTime() }
+    local surplus = AutoTrade.TotalCount(db.itemName) - AutoTrade.keepForSelf
+    if surplus <= 0 then return end
+    active = { surplus = surplus, name = name, stacks = AutoTrade.StacksFor(unit), placedCount = 0, startedAt = GetTime() }
     C_Timer.After(0.3, Step)
 end
 

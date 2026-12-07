@@ -1437,3 +1437,51 @@ addonTable.LayoutMode.RegisterTarget("Consumable reminders", function() return _
     local db = UIThingsDB.combat
     return db and db.enabled and db.reminders ~= nil
 end)
+
+-- Blizzard's floating combat numbers (damage and healing over targets and you) can be turned off from the
+-- Combat page. Their earlier values are kept in combatNumbers.saved, put back when the option is cleared,
+-- and written back at logout so a player who removes the addon is not left without them (they are turned
+-- off again at the next login while the option is on).
+local NUMBER_CVARS = {
+    "enableFloatingCombatText", "floatingCombatTextCombatDamage", "floatingCombatTextCombatDamage_v2",
+    "floatingCombatTextCombatHealing", "floatingCombatTextCombatHealing_v2",
+}
+function addonTable.Combat.ApplyBlizzardNumbers()
+    local db = UIThingsDB and UIThingsDB.combatNumbers
+    if not db then return end
+    db.saved = db.saved or {}
+    if db.hide then
+        for _, name in ipairs(NUMBER_CVARS) do
+            local ok, value = pcall(GetCVar, name)
+            if ok and value ~= nil then
+                if db.saved[name] == nil then db.saved[name] = value end
+                if value ~= "0" then pcall(SetCVar, name, "0") end
+            end
+        end
+    else
+        for name, value in pairs(db.saved) do pcall(SetCVar, name, value) end
+        db.saved = {}
+    end
+end
+EventBus.Register("PLAYER_LOGIN", function()
+    local db = UIThingsDB and UIThingsDB.combatNumbers
+    if not db then return end
+    -- A removed scrolling combat text test left its remembered values here: keep them and the numbers off.
+    local old = UIThingsDB.combatScroll
+    if old then
+        if type(old.savedCVars) == "table" and next(old.savedCVars) then
+            db.saved = db.saved or {}
+            for name, value in pairs(old.savedCVars) do
+                if db.saved[name] == nil then db.saved[name] = value end
+            end
+            db.hide = true
+        end
+        UIThingsDB.combatScroll = nil
+    end
+    addonTable.Combat.ApplyBlizzardNumbers()
+end, "Combat")
+EventBus.Register("PLAYER_LOGOUT", function()
+    local db = UIThingsDB and UIThingsDB.combatNumbers
+    if not (db and db.hide and db.saved) then return end
+    for name, value in pairs(db.saved) do pcall(SetCVar, name, value) end
+end, "Combat")

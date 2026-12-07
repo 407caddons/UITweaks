@@ -609,6 +609,7 @@ local function OnEvent(self, event, ...)
                 rules = {}, discovered = {},
             },
             mailRules = { enabled = true, nextID = 0, rules = {}, expiryAlert = true, expiryDays = 5, expiry = {}, expiryNew = {} }, -- MailRules.lua: UIThingsDB.mailRules.rules
+            combatNumbers = { hide = false, saved = {} }, -- Combat.lua: Blizzard's floating combat numbers, turned off from the Combat page
             autoTrade = { enabled = false, highlight = true, fullPartyOnly = false, healerStacks = 1, otherStacks = 1, itemName = "Conjured Water" },
             castProcs = { enabled = false, outputChannel = "Master", rules = {} },
             buffAlerts = {
