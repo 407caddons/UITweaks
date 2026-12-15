@@ -141,6 +141,14 @@ function addon.ConfigSetup.SpellMacros(panel)
         Refresh()
         Status(message or "Add the steps in order.", not message)
     end)
+    if select(2, UnitClass("player")) == "DRUID" then
+        Button(panel, "Druid forms", 367, -94, 115, function()
+            local e, message = Macros.AddDruidForms()
+            if e then selected = e end
+            Refresh()
+            Status(message or "Added. Edit the rules if you like.", not message)
+        end)
+    end
 
     -- "Also use" menu shared by the three editors: tick the equipment slots whose on-use item
     -- the macro should use as well ("/use 13").
@@ -164,7 +172,7 @@ function addon.ConfigSetup.SpellMacros(panel)
             UIDropDownMenu_AddButton(item)
         end
         -- Racial abilities this character knows (Blood Fury, Berserking, ...).
-        for _, racial in ipairs(Macros.KnownRacials()) do
+        for _, racial in ipairs(Macros.KnownRacials(book)) do
             local item = UIDropDownMenu_CreateInfo()
             local key = "racial:" .. racial
             item.text = "Racial - " .. racial
@@ -493,10 +501,14 @@ function addon.ConfigSetup.SpellMacros(panel)
 
     -- Sequence editor: an ordered list of spells and items, cast one per press (/castsequence).
     local MAX_STEPS = Macros.MaxSteps
-    local seqF = CreateFrame("Frame", nil, panel)
-    seqF:SetPoint("TOPLEFT", 250, -128)
-    seqF:SetPoint("BOTTOMRIGHT", -36, 20)
-    seqF:Hide()
+    -- Scrolls: a full list of steps is taller than the page.
+    local seqScroll = CreateFrame("ScrollFrame", nil, panel, "UIPanelScrollFrameTemplate")
+    seqScroll:SetPoint("TOPLEFT", 250, -128)
+    seqScroll:SetPoint("BOTTOMRIGHT", -24, 20)
+    seqScroll:Hide()
+    local seqF = CreateFrame("Frame", nil, seqScroll)
+    seqF:SetSize(406, 500)
+    seqScroll:SetScrollChild(seqF)
     local seqSel
     Label(seqF, "Macro name", 0, 0, 120, "LunaFontNormal")
     local seqName = CreateFrame("EditBox", nil, seqF, "InputBoxTemplate")
@@ -521,10 +533,10 @@ function addon.ConfigSetup.SpellMacros(panel)
     seqName:SetScript("OnEscapePressed", function(self) self:ClearFocus(); if seqSel then self:SetText(seqSel.name) end end)
     Label(seqF, "Each press does the next step, in order. Items are used by name.", 0, -56, 420)
 
-    Label(seqF, "Start over when", 0, -92, 100)
+    Label(seqF, "Start over on", 0, -92, 76)
     local resetDD = CreateFrame("Frame", nil, seqF, "UIDropDownMenuTemplate")
-    resetDD:SetPoint("TOPLEFT", 90, -82)
-    UIDropDownMenu_SetWidth(resetDD, 190)
+    resetDD:SetPoint("TOPLEFT", 62, -82)
+    UIDropDownMenu_SetWidth(resetDD, 180)
     UIDropDownMenu_Initialize(resetDD, function()
         for _, reset in ipairs(Macros.Resets) do
             local item = UIDropDownMenu_CreateInfo()
@@ -539,6 +551,32 @@ function addon.ConfigSetup.SpellMacros(panel)
             end
             UIDropDownMenu_AddButton(item)
         end
+    end)
+    -- Optional timer on top of the dropdown: empty = off.
+    Label(seqF, "or after", 296, -92, 50)
+    local resetSecs = CreateFrame("EditBox", nil, seqF, "InputBoxTemplate")
+    resetSecs:SetPoint("TOPLEFT", 352, -86)
+    resetSecs:SetSize(30, 24)
+    resetSecs:SetAutoFocus(false)
+    resetSecs:SetNumeric(true)
+    resetSecs:SetMaxLetters(3)
+    Label(seqF, "sec", 388, -92, 24)
+    resetSecs:SetScript("OnEditFocusGained", function(self) self.owner = seqSel end)
+    resetSecs:SetScript("OnEditFocusLost", function(self)
+        local e = self.owner
+        if not e then return end
+        local seconds = tonumber(self:GetText())
+        if seconds == 0 then seconds = nil end
+        if seconds == e.resetSeconds then return end
+        e.resetSeconds = seconds
+        local ok, message = Macros.Update(e)
+        Status(message or "Macro updated.", ok)
+        Refresh()
+    end)
+    resetSecs:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
+    resetSecs:SetScript("OnEscapePressed", function(self)
+        self:SetText(self.owner and self.owner.resetSeconds or "")
+        self:ClearFocus()
     end)
     local bagsCheck = CreateFrame("CheckButton", nil, seqF, "ChatConfigCheckButtonTemplate")
     bagsCheck:SetPoint("TOPLEFT", 0, -112)
@@ -617,7 +655,7 @@ function addon.ConfigSetup.SpellMacros(panel)
         if ok then self:SetText("") ApplySeq() Refresh() end
     end)
     itemBox:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
-    local itemHint = Label(seqF, "Type the item's name and press Enter.", 0, 0, 220)
+    local itemHint = Label(seqF, "Type the item's name and press Enter.", 0, 0, 128)
     local seqUse = UseButton(seqF, 0, 0, function() return seqSel end, function() ApplySeq() Refresh() end)
     local seqPreviewBg = seqF:CreateTexture(nil, "BACKGROUND")
     seqPreviewBg:SetColorTexture(.045, .065, .085, 1)
@@ -640,8 +678,11 @@ function addon.ConfigSetup.SpellMacros(panel)
     end)
 
     local function ShowSequence(e)
+        -- Switching macro while typing: save the seconds to the one they were typed for.
+        if resetSecs:HasFocus() and resetSecs.owner ~= e then resetSecs:ClearFocus() end
+        if e ~= seqSel then seqScroll:SetVerticalScroll(0) end
         seqSel = e
-        seqF:SetShown(e ~= nil)
+        seqScroll:SetShown(e ~= nil)
         if not e then return end
         if not seqName:HasFocus() then seqName:SetText(e.name) end
         local state = Macros.Exists(e) and "|cff66ff66ready|r" or "|cffff6666missing|r"
@@ -649,14 +690,16 @@ function addon.ConfigSetup.SpellMacros(panel)
         local resetLabel = "Combat ends"
         for _, reset in ipairs(Macros.Resets) do if reset.value == (e.reset or "combat") then resetLabel = reset.label end end
         UIDropDownMenu_SetText(resetDD, resetLabel)
+        if not resetSecs:HasFocus() then resetSecs:SetText(e.resetSeconds and tostring(e.resetSeconds) or "") end
         bagsCheck:SetChecked(e.bagsOnly)
         local steps = e.steps or {}
+        local stepBook = book -- the spellbook Refresh already scanned
         for i = 1, MAX_STEPS do
             local step = steps[i]
             local row = StepRow(i)
             row:SetShown(step ~= nil)
             if step then
-                row.icon:SetTexture(Macros.StepIcon(step))
+                row.icon:SetTexture(Macros.StepIcon(step, stepBook))
                 local text = i .. ". " .. step.name
                 if step.item then
                     local count = Macros.ItemCount(step.name)
@@ -694,6 +737,7 @@ function addon.ConfigSetup.SpellMacros(panel)
         seqCounter:SetTextColor(#body > 255 and 1 or .7, #body > 255 and .3 or .7, #body > 255 and .3 or .7)
         Put(seqPick, 0, -176)
         Put(seqRemove, 110, -176)
+        seqF:SetHeight(210 - below)
     end
 
     local function ShowEditor(e)
@@ -787,7 +831,7 @@ function addon.ConfigSetup.SpellMacros(panel)
         row:SetPoint("TOPLEFT", 0, -(index - 1) * 26)
         local spell = book[e.name]
         if e.sequence then
-            row.icon:SetTexture(Macros.StepIcon(e.steps and e.steps[1]))
+            row.icon:SetTexture(Macros.StepIcon(e.steps and e.steps[1], book))
             row.text:SetText(e.name .. " |cffaaaaaa(" .. #(e.steps or {}) .. ")|r")
             row.text:SetTextColor(1, 1, 1)
         elseif e.combo then

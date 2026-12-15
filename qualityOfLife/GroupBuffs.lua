@@ -6,6 +6,8 @@
 -- name, so any rank matches; casts go by name, so the highest known rank is used,
 -- except on Forever for a member too low level for it (see CastFor).
 -- A buff with less than groupBuffsRefresh minutes left counts as missing.
+-- Optionally (groupBuffsGems, Forever mages) the first row reminds you to conjure your best mana gem
+-- when you carry none of it; clicking its icon casts the conjure spell.
 -- One row per member: an icon per missing buff (click to cast it on them) and the
 -- name (click to cast their first missing buff). Rows are secure buttons, so the
 -- list is made invisible in combat and refreshed when combat ends.
@@ -337,6 +339,23 @@ function Buffs.MissingUnits()
     return missing
 end
 
+-- The best mana gem you can conjure (first of SpellMacros' list whose "Conjure ..." spell you know) is
+-- missing from your bags: a list row for it, else nil. Out of combat only (the caller checks).
+function Buffs.GemReminder()
+    local db = QoL.Settings()
+    local gems = addon.SpellMacros and addon.SpellMacros.ManaGems
+    if not (db and db.groupBuffsGems and gems) or UnitIsDeadOrGhost("player") then return nil end
+    for _, gem in ipairs(gems) do
+        local spell = "Conjure " .. gem[2]
+        local id = LookupSpell(spell)
+        if id and Known(id) then
+            local count = (C_Item and C_Item.GetItemCount or GetItemCount)(gem[1])
+            if type(count) == "number" and count > 0 then return nil end
+            return { text = "No " .. gem[2], unit = "player", buffs = { { icon = SpellIcon(id), cast = spell } } }
+        end
+    end
+end
+
 -- Class-coloured names only.
 function Buffs.Missing()
     local names = {}
@@ -429,6 +448,8 @@ local function Refresh()
         local first = ActiveBuffs()[1]
         missing = { { text = "Missing members", buffs = { first or { icon = 134400 } } } }
     end
+    local gem = QoL.Enabled("groupBuffs") and Buffs.GemReminder()
+    if gem then table.insert(missing, 1, gem) end
     local shown = math.min(#missing, MAX_ROWS)
     local size = db and db.alertFontSize or 24
     local width = 240
@@ -497,7 +518,7 @@ function Buffs.UpdateSettings()
         frame:SetPoint(pos.point or "CENTER", UIParent, pos.point or "CENTER", pos.x or -300, pos.y or 150)
     end
     if QoL.Enabled("groupBuffs") then
-        for _, event in ipairs({ "GROUP_ROSTER_UPDATE", "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED", "PLAYER_ENTERING_WORLD" }) do
+        for _, event in ipairs({ "GROUP_ROSTER_UPDATE", "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED", "PLAYER_ENTERING_WORLD", "BAG_UPDATE_DELAYED" }) do
             addon.EventBus.Register(event, Refresh, "GroupBuffs")
         end
         -- Aura changes on other members: a light poll beats listening to every UNIT_AURA.
@@ -508,7 +529,7 @@ function Buffs.UpdateSettings()
         end
         if not ticker then ticker = C_Timer.NewTicker(2, Refresh) end
     else
-        for _, event in ipairs({ "GROUP_ROSTER_UPDATE", "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED", "PLAYER_ENTERING_WORLD" }) do
+        for _, event in ipairs({ "GROUP_ROSTER_UPDATE", "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED", "PLAYER_ENTERING_WORLD", "BAG_UPDATE_DELAYED" }) do
             addon.EventBus.Unregister(event, Refresh)
         end
         addon.EventBus.Unregister("UNIT_SPELLCAST_SUCCEEDED", OnCastSucceeded)

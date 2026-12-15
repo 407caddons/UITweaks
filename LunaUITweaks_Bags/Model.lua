@@ -236,6 +236,10 @@ function Bags.Scan(ids, groupNew)
                 -- Player-assigned sections (bags only) win over automatic categories.
                 local mark = groupNew and Bags.MarkOf and Bags.MarkOf(bag, slot)
                 if mark then category = mark == "favorite" and "favorites" or "vendor" end
+                -- Junk joins the Vendor section (bags only) unless "Keep junk separate" is on.
+                if category == "junk" and groupNew and not (LunaUITweaksBagsDB and LunaUITweaksBagsDB.junkToVendor == false) then
+                    category = "vendor"
+                end
                 entry.name = name or ""
                 result[category][#result[category] + 1] = entry
                 if not keyring then result.occupied = result.occupied + 1 end

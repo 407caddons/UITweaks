@@ -181,6 +181,7 @@ function addonTable.ConfigSetup.AddonVersions(panel, tab, configWindow)
         {key="bags", variable="LunaUITweaksBagsDB", name="Bags"},
         {key="unitFrames", variable="LunaUFDB", name="Unit Frames"},
         {key="objectiveTracker", variable="LunaObjectiveTrackerDB", name="Objective Tracker"},
+        {key="nameplates", variable="LunaNameplatesDB", name="Nameplates"},
     }
     local function ValidateImportData(data)
         local client=addonTable.Client
@@ -247,7 +248,7 @@ function addonTable.ConfigSetup.AddonVersions(panel, tab, configWindow)
     local localOnly = {
         {"spellMacros", "characters"}, {"barSaver", "characters"}, {"blockedActions"}, {"dungeonProgress", "best"},
         {"widgets", "bags", "goldData"}, {"widgets", "bags", "bankSlots"}, {"widgets", "jumps", "lifetime"},
-        {"widgets", "respecTalents", "characters"}, {"widgets", "respecLegacy", "characters"},
+        {"widgets", "respecTalents", "characters"}, {"widgets", "respecLegacy", "characters"}, {"widgets", "professionCooldowns", "characters"},
         {"gearReview", "ignored"}, {"mplusTimer", "runHistory"}, {"combat", "reminders", "consumableUsage"},
         {"encounterBars", "flights"}, {"mailRules", "rules"}, {"mailRules", "expiry"}, {"mailRules", "expiryNew"}, {"combatNumbers", "saved"},
         -- The Session Stats widget keeps the running session (and who it belongs to) next to its settings.

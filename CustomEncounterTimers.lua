@@ -137,7 +137,10 @@ function Custom.DeleteTimer(id)
 end
 function Custom.Configure(active)
     local list = Custom.GetTimers()
-    if not active then
+    -- With BigWigs loaded Luna's bars stay off, but the timers still run and are sent to BigWigs.
+    local bridged = not active and Custom.BridgeWanted()
+    Custom.SetBridge(bridged)
+    if not active and not bridged then
         enabled, inCombat, encounterStarted = false, false, false
         wipe(runs)
         wipe(buffUp)
@@ -306,5 +309,79 @@ function Custom.Append(list, now)
                 if not DB().limitHorizon or entry.remaining <= DB().horizon then list[#list + 1] = entry end
             end
         end
+    end
+end
+
+-- BigWigs bridge: when BigWigs is loaded Luna's own bars are off (Encounter Bars
+-- GetBlocker), but custom timers keep running and each occurrence is sent to
+-- BigWigs as a bar (BigWigs_StartBar message; BigWigsAPI.CreateBarFromAddon the
+-- first time, which loads and enables BigWigs' core). BigWigs draws, colours and
+-- times the bar; Luna still plays the expiry sound and says the countdown end.
+local bridged, bridgeTicker = false, nil
+local sentBars = {} -- [timerKey] = {text = bar text, ends = entry.ends}
+local BRIDGE_EVENTS = { "PLAYER_ENTERING_WORLD", "ENCOUNTER_START", "ENCOUNTER_END", "PLAYER_REGEN_DISABLED",
+    "PLAYER_REGEN_ENABLED", "ZONE_CHANGED", "ZONE_CHANGED_INDOORS", "ZONE_CHANGED_NEW_AREA" }
+function Custom.BridgeWanted()
+    local db = DB()
+    if not db or db.customToBigWigs == false then return false end
+    if not C_AddOns or not (C_AddOns.IsAddOnLoaded("BigWigs") or C_AddOns.IsAddOnLoaded("BigWigs_Core")) then return false end
+    return type(BigWigsLoader) == "table" and type(BigWigsLoader.SendMessage) == "function"
+end
+-- BigWigs switches its core (and so the Bars plugin's message listeners) off outside raids and
+-- dungeons, although the plugin stays loaded; only a running core shows a message-started bar.
+local function BarsPlugin()
+    return BigWigs and BigWigs.IsEnabled and BigWigs:IsEnabled() and BigWigs:GetPlugin("Bars", true)
+end
+local function SendBar(text, seconds, icon)
+    if BarsPlugin() then
+        BigWigsLoader:SendMessage("BigWigs_StartBar", nil, nil, text, seconds, icon)
+    elseif BigWigsAPI and BigWigsAPI.CreateBarFromAddon then
+        -- Core not running yet (outside raids): this loads it, with one chat line.
+        pcall(BigWigsAPI.CreateBarFromAddon, "LunaUITweaks", #text < 2 and (text .. " ") or text, icon, seconds)
+    end
+end
+local function StopBar(text)
+    if BarsPlugin() then BigWigsLoader:SendMessage("BigWigs_StopBar", nil, text) end
+end
+Custom.SendBar, Custom.StopBar = SendBar, StopBar -- also used by the Flight Timer
+local function BridgePump()
+    local now = GetTime()
+    local list = {}
+    Custom.Append(list, now)
+    local live = {}
+    for _, entry in ipairs(list) do
+        local key = entry.customKey
+        live[key] = true
+        local sent = sentBars[key]
+        if not sent or sent.ends ~= entry.ends then
+            if sent and sent.text ~= entry.name then StopBar(sent.text) end
+            SendBar(entry.name, math.max(0.5, entry.ends - now), entry.icon)
+            sentBars[key] = { text = entry.name, ends = entry.ends }
+        end
+    end
+    for key, sent in pairs(sentBars) do
+        if not live[key] then StopBar(sent.text); sentBars[key] = nil end
+    end
+end
+local function BridgeEvent(event, ...)
+    Custom.OnEvent(event, ...)
+    BridgePump()
+end
+function Custom.SetBridge(on)
+    on = not not on
+    if on == bridged then return end
+    bridged = on
+    local bus = addon.EventBus
+    if on then
+        for _, event in ipairs(BRIDGE_EVENTS) do bus.Register(event, BridgeEvent) end
+        bus.RegisterUnitEvent("UNIT_SPELLCAST_SUCCEEDED", "player", BridgeEvent, "CustomEncounterTimers")
+        bus.RegisterUnitEvent("UNIT_AURA", "player", BridgeEvent, "CustomEncounterTimers")
+        bridgeTicker = addon.Core.NewTicker(0.25, BridgePump)
+    else
+        for _, event in ipairs(BRIDGE_EVENTS) do bus.Unregister(event, BridgeEvent) end
+        bus.UnregisterUnitEvent("UNIT_SPELLCAST_SUCCEEDED", "player", BridgeEvent)
+        bus.UnregisterUnitEvent("UNIT_AURA", "player", BridgeEvent)
+        if bridgeTicker then bridgeTicker:Cancel(); bridgeTicker = nil end
+        for key, sent in pairs(sentBars) do StopBar(sent.text); sentBars[key] = nil end
     end
 end

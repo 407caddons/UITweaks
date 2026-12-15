@@ -44,6 +44,9 @@ local function TreeSpent()
     local talents, traits = C_ClassTalents, C_Traits
     if not (talents and talents.GetActiveConfigID and traits and traits.GetConfigInfo and traits.GetTreeCurrencyInfo) then return nil end
     local configID = Call(talents.GetActiveConfigID)
+    -- Points picked or un-picked in the talent window but not yet committed already change "spent":
+    -- reading then would log a respec for an edit that may be cancelled.
+    if configID and Call(traits.ConfigHasStagedChanges, configID) then return nil end
     local config = configID and Call(traits.GetConfigInfo, configID)
     if type(config) ~= "table" or type(config.treeIDs) ~= "table" then return nil end
     local total, found = 0, false
@@ -82,6 +85,11 @@ local function RespecTime(kind)
     local db, guid = Settings(kind), UnitGUID("player")
     local at = db and guid and db.characters[guid]
     return type(at) == "number" and at or nil, db
+end
+
+function Widgets.RespecStepDays(kind)
+    local db = Settings(kind)
+    return (db and type(db.stepDays) == "number" and db.stepDays > 0 and db.stepDays) or 7
 end
 
 -- Seconds until the next step down (and steps so far); nil without a respec date.
@@ -138,6 +146,8 @@ table.insert(Widgets.moduleInits, function()
                 GameTooltip:AddDoubleLine("Since then:", Duration(elapsed), 1, 1, 1, .4, .8, 1)
                 GameTooltip:AddDoubleLine("Cost steps down in:", Duration(untilStep), 1, 1, 1, .4, 1, .4)
                 GameTooltip:AddDoubleLine("Steps down so far:", tostring(steps), 1, 1, 1, .4, .8, 1)
+                local days = Widgets.RespecStepDays(kind)
+                GameTooltip:AddLine(string.format("Assumed rule, not confirmed: the cost steps down every %s days. /lunarespec step <days> changes it.", tostring(days)), .6, .6, .6, true)
             else
                 GameTooltip:AddLine("No respec seen yet. Luna notes the time when the points you have spent drop.", .8, .8, .8, true)
                 GameTooltip:AddLine("/lunarespec " .. kind.arg .. " <days ago> enters an earlier one.", .6, .6, .6, true)
@@ -156,6 +166,19 @@ end)
 SLASH_LUNARESPEC1 = "/lunarespec"
 SlashCmdList["LUNARESPEC"] = function(msg)
     local which, days = (msg or ""):lower():match("^%s*(%a+)%s*(%d*%.?%d*)")
+    if which == "step" then
+        local n = tonumber(days)
+        if not n or n <= 0 then
+            print("|cff59e6c2Luna|r: /lunarespec step <days>: days between cost step downs (now " .. Widgets.RespecStepDays(KINDS[1]) .. ").")
+            return
+        end
+        for _, kind in ipairs(KINDS) do
+            local db = Settings(kind)
+            if db then db.stepDays = n end
+        end
+        print("|cff59e6c2Luna|r: respec cost step set to " .. days .. " days.")
+        return
+    end
     for _, kind in ipairs(KINDS) do
         if kind.arg == which then
             local db, guid = Settings(kind), UnitGUID("player")
@@ -170,5 +193,5 @@ SlashCmdList["LUNARESPEC"] = function(msg)
             return
         end
     end
-    print("|cff59e6c2Luna|r: /lunarespec talents <days ago> or /lunarespec legacy <days ago>")
+    print("|cff59e6c2Luna|r: /lunarespec talents <days ago>, /lunarespec legacy <days ago> or /lunarespec step <days>")
 end

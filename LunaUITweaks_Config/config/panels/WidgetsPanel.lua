@@ -206,6 +206,7 @@ function addonTable.ConfigSetup.Widgets(panel, tab, configWindow)
         { key = "jumps",            label = "Jump Counter" },
         { key = "respecTalents",    label = "Respec Cost Timer: Talents (Forever)" },
         { key = "respecLegacy",     label = "Respec Cost Timer: Legacy Talents (Forever)" },
+        { key = "professionCooldowns", label = "Profession Cooldowns (Forever)" },
     }
 
     if addonTable.Client then

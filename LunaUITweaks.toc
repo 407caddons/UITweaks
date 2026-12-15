@@ -74,14 +74,12 @@ TankDebuffs.lua
 TankExternals.lua
 BuffAlerts.lua
 ProcAlerts.lua
-NameplateColors.lua
-NameplateQuestMarks.lua
 
-NameplateCastTarget.lua
 
 CooldownManager.lua
 SpellMacros.lua
 MailRules.lua
+ChatDock.lua
 qualityOfLife\QualityOfLife.lua
 qualityOfLife\Cursor.lua
 qualityOfLife\AutoOpen.lua

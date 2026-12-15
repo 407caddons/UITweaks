@@ -14,6 +14,7 @@ local SafeAfter = addonTable.Core.SafeAfter
 
 local METER_TYPES = {
     "damage", "healing", "interrupts", "deaths", "dispels", "damageTaken", "enemyDamageTaken", "avoidableDamageTaken",
+    "threat",
 }
 
 local TYPE_LABEL = {
@@ -25,6 +26,7 @@ local TYPE_LABEL = {
     damageTaken = "Dmg Taken",
     enemyDamageTaken = "Enemy Damage Taken",
     avoidableDamageTaken = "Avoidable Damage Taken",
+    threat      = "Threat",
 }
 
 local SESSION_LABELS = {
@@ -156,6 +158,51 @@ local function FetchEntries(sessKey, mtype)
     local maximum = data and data.maxAmount or 1
     entryCache[key] = {entries=entries,max=maximum,expiry=GetTime()+CACHE_TTL}
     return entries, maximum
+end
+-- Threat is not a combat session: it is read live for the group against your target (or, when you
+-- target a friend, whatever they are targeting). The game can hide the numbers from addons, so they
+-- only ever go to status bars and text, and rows are sorted only when every number is readable.
+local function ThreatMob()
+    for _, unit in ipairs({"target", "targettarget"}) do
+        if UnitExists(unit) then
+            local attackable = UnitCanAttack("player", unit)
+            if not Public(attackable) or attackable then return unit end
+        end
+    end
+end
+local function ThreatUnits()
+    local units = {}
+    if IsInRaid() then
+        for i = 1, GetNumGroupMembers() do units[#units+1] = "raid"..i; units[#units+1] = "raidpet"..i end
+    else
+        units[1], units[2] = "player", "pet"
+        for i = 1, 4 do units[#units+1] = "party"..i; units[#units+1] = "partypet"..i end
+    end
+    return units
+end
+local function FetchThreat()
+    local entries = {}
+    local mob = UnitDetailedThreatSituation and ThreatMob()
+    if not mob then return entries, 100 end
+    local sortable = true
+    for _, unit in ipairs(ThreatUnits()) do
+        if UnitExists(unit) then
+            local ok, _, _, percent = pcall(UnitDetailedThreatSituation, unit, mob)
+            if ok and Present(percent) then
+                local name = UnitName(unit)
+                local _, class = UnitClass(unit)
+                local mine = unit == "player"
+                if not mine and unit:match("^raid%d") then
+                    local same = UnitIsUnit(unit, "player")
+                    mine = Public(same) and same and true or false
+                end
+                if not Public(percent) then sortable = false end
+                entries[#entries+1] = {name=name, class=class, isLocalPlayer=mine, total=percent, max=100}
+            end
+        end
+    end
+    if sortable then table.sort(entries, function(a, b) return a.total > b.total end) end
+    return entries, 100, mob
 end
 local function FetchSpellEntries(sessKey, mtype, guid, creatureID)
     local data = ReadSession(sessKey, mtype, {guid=guid,creatureID=creatureID})
@@ -475,7 +522,18 @@ local function RenderPane(idx)
     local s = UIThingsDB.damageMeter
     local cfg = idx == 1 and s.meter1 or s.meter2
     local mtype, sess, dd = cfg.type, cfg.session, drilldown[idx]
-    if dd then
+    local threat = mtype == "threat"
+    local threatEntries, threatMax, mob
+    if threat then
+        dd, drilldown[idx] = nil, nil
+        threatEntries, threatMax, mob = FetchThreat()
+    end
+    if pane.sessBtn then pane.sessBtn:SetShown(not threat) end -- threat has no past segments
+    if threat then
+        local mobName = mob and UnitName(mob)
+        if mob and Present(mobName) then pane.titleFS:SetFormattedText("Threat: %s", mobName)
+        else pane.titleFS:SetText("Threat  [no enemy target]") end
+    elseif dd then
         pane.titleFS:SetFormattedText("%s: %s", TYPE_LABEL[mtype] or mtype, dd.name)
     else
         local label = SESSION_FULL[sess] or "Segment"
@@ -489,7 +547,8 @@ local function RenderPane(idx)
     end
     pane.backBtn:SetShown(dd ~= nil)
     local entries, maximum
-    if dd then entries, maximum = FetchSpellEntries(sess, mtype, dd.guid, dd.creatureID)
+    if threat then entries, maximum = threatEntries, threatMax
+    elseif dd then entries, maximum = FetchSpellEntries(sess, mtype, dd.guid, dd.creatureID)
     else entries, maximum = FetchEntries(sess, mtype) end
     local barH = s.barHeight or 18
     local barCol = s.barColor or {r=.2,g=.5,b=.9,a=1}
@@ -522,8 +581,9 @@ local function RenderPane(idx)
         if s.showRank and not dd then row.nameFS:SetFormattedText("%d. %s", rank, name)
         else row.nameFS:SetText(name) end
         row.nameFS:SetTextColor(txt.r, txt.g, txt.b, txt.a or 1)
-        local amount = FormatVal(entry.total, mtype)
-        if DPS_TYPES[mtype] and not dd and Present(entry.rate) then
+        local amount = not threat and FormatVal(entry.total, mtype)
+        if threat then row.valFS:SetFormattedText("%.0f%%", entry.total) -- 100% pulls aggro
+        elseif DPS_TYPES[mtype] and not dd and Present(entry.rate) then
             row.valFS:SetFormattedText("%s  |cffaaaaaa%s/s|r", amount, FormatRate(entry.rate))
         else row.valFS:SetText(amount) end
         row.valFS:SetTextColor(txt.r, txt.g, txt.b, txt.a or 1)
@@ -550,7 +610,7 @@ local function RenderPane(idx)
         end
         row.context = {guid=entry.guid, creatureID=entry.creatureID, name=name, mtype=mtype,
             session=sess, drilldown=dd ~= nil, entry=entry, deathRecapID=entry.deathRecapID}
-        local mode = dd and "none" or (entry.deathRecapID and "death" or mtype)
+        local mode = (dd or threat) and "none" or (entry.deathRecapID and "death" or mtype)
         if row.tooltipMode ~= mode then
             row.tooltipMode = mode
             if mode == "none" then
@@ -568,7 +628,7 @@ local function RenderPane(idx)
                 if not context then return end
                 if button == "RightButton" then drilldown[idx] = nil
                 elseif button == "LeftButton" and not context.drilldown then
-                    if context.mtype == "enemyDamageTaken" then return end
+                    if context.mtype == "enemyDamageTaken" or context.mtype == "threat" then return end
                     if context.deathRecapID then OpenDeathRecapUI(context.deathRecapID); return end
                     drilldown[idx] = {guid=context.guid, creatureID=context.creatureID, name=context.name}
                 else return end
@@ -1221,7 +1281,18 @@ local function OnEnteringWorld()
     SafeAfter(1, addonTable.DamageMeter.Initialize)
 end
 
+-- A new target means a different threat table: don't wait for the next tick.
+local function OnTargetChanged()
+    if not (mainFrame and mainFrame:IsShown()) then return end
+    local s = UIThingsDB.damageMeter
+    for i = 1, s.numMeters or 1 do
+        local cfg = i == 1 and s.meter1 or s.meter2
+        if cfg and cfg.type == "threat" then RenderPane(i) end
+    end
+end
+
 local handlers = {
+    PLAYER_TARGET_CHANGED = OnTargetChanged,
     PLAYER_REGEN_ENABLED = function()
         StopCombatRender()
         -- Flush an update that arrived after the last in-combat render.

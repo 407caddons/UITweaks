@@ -39,8 +39,8 @@ config\panels\BuffAlertsPanel.lua
 config\panels\ProcAlertsPanel.lua
 config\panels\SpellMacrosPanel.lua
 config\panels\MailRulesPanel.lua
+config\panels\ChatDockPanel.lua
 config\panels\CooldownManagerPanel.lua
-config\panels\NameplatesPanel.lua
 config\panels\CompactGroupFinderPanel.lua
 config\panels\CustomEncounterTimersPanel.lua
 config\panels\EncounterBarsPanel.lua

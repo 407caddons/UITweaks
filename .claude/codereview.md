@@ -1,3 +1,44 @@
+# Review — 2026-12-10 (Chat Dock, Threat meter, sequence timer and 12 steps)
+
+Scope: everything uncommitted since the 2026-12-07 review that adds behaviour: `ChatDock.lua` (read in full), `ChatDockPanel.lua`, the threat code in `DamageMeter.lua`, and the sequence changes in `SpellMacros.lua` and its panel. The suite is green (65/65). No fixes were made while writing this.
+
+## High
+
+### 1. [FIXED 2026-12-10] Chat Dock may re-apply the font every frame — `ChatDock.lua` `ApplyFont`
+- `ApplyFont` calls `SetFontSize` when `current ~= size`, where `current` comes from `GetFont()`. The client often returns sizes such as `11.000000953674` rather than `11`.
+- `SetFontSize` calls `FCF_SetChatWindowFontSize`, which is in `HOOKS`, so it queues another `Reassert`, which calls `ApplyFont` again. With an inexact size this never ends: layout, flatten and a font write on every frame while the dock is on.
+- It would look normal on screen, only costing CPU. The test stubs return whole numbers, so the suite can't see it. Not confirmed in-game.
+- **Fix:** compare with a tolerance (`math.abs(current - size) > .5`), and add a test whose `GetFont` returns `size + 1e-6`.
+
+## Medium
+
+### 2. [FIXED 2026-12-10] Changing the dock target loses Blizzard's original positions — `ChatDock.lua` `Snapshot`
+`Snapshot` skips only when the frame is anchored to the *current* target. After switching from frame A to frame B, the anchors to A are saved as "where Blizzard had it", so turning the dock off puts the chat on frame A. **Fix:** keep the first snapshot while docked (skip when the anchor is any `UIThingsCustomFrameN`).
+
+### 3. [FIXED 2026-12-10, ticker added] The edit box hooks may do nothing on Retail — `ChatDock.lua` `HOOKS`
+The `ChatEdit_*` globals have been moving into mixins on newer clients. If Retail no longer calls them, the edit box border can come back after focus changes there. `/lunachatdock probe` shows whether they exist, but not whether Blizzard still calls them. Check on Retail: open and close the edit box and see if the border returns.
+
+## Low
+
+4. **[NEW] Threat pane goes stale when you are out of combat:** it refreshes on your own combat ticker and on `PLAYER_TARGET_CHANGED`. Watching a group fight before you join, or a friendly target switching mobs, shows old numbers. A ticker while a threat pane is shown and a mob is targeted would cover both (`DamageMeter.lua` `OnTargetChanged`).
+5. **[NEW] `ThreatUnits` builds a new table every refresh** (up to 80 strings in a raid, every 0.75 s). Build the raid and party lists once.
+6. **[NEW] Over-length sequences give the wrong advice:** with 12 steps the 255 limit is easy to hit, and the message says "untick some options" (`SpellMacros.lua` `Write`). Say "remove a step" for sequences.
+7. **[FIXED 2026-12-10] Chat Dock leaves an undocked window's edit box on the dock** until it is turned off (`Place` only handles windows currently docked).
+
+## Verified / good
+- Chat Dock uses only global-form `hooksecurefunc`, defers work with a timer, and sets anchors only when they differ. Burst events are throttled in `Settle`.
+- Threat values go only to status bars and `SetFormattedText`; sorting happens only when every value is readable.
+- Sequence reset text is covered by tests for seconds alone and seconds with combat/target.
+
+## Open from earlier reviews
+- **12-07 Low:** #2 mail subject, #3 name rules on uncached items, #4 Mail Rules rescans, #5 Warband pull not mentioned, #6 expiry guess note, #7 Bags widget redraw, #8 combat number CVars not re-applied, #9 and #10 (notes only).
+- **12-06 Low:** #3 `knownAuras` grows without limit, #4 widget text rebuilt every second, #6 English-only racial names, #7 racial global cooldown hint, #8 taint note on Forever.
+- **12-05 Low:** #6 bank tab list per `PLAYER_MONEY`, #7 `AddManaGems` forces `bagsOnly`, #8 `SyncAll` on every loading screen, #9 page refresh on bag batches, #10 AutoTrade stale timer, #11 AutoTrade keyboard frame.
+- **Older:** unused `autoBuyConfirmText`, `TalentManager` loop-variable assignment, Forever greed confirm for soulbound items, shared helpers and large-file splits.
+- **In-game checks outstanding:** Chat Dock (Social button, dropdown, tab colour, off/on restore), Threat meter in a group, sequence timer box and scrolling editor, Forever combat-start custom timer.
+
+---
+
 # Code review — 2026-11-27 (focus: WoW Forever, Retail kept in mind)
 
 No earlier review file existed, so everything here is **[NEW]**. Scope: performance, readability, memory/leaks, plus taint, since that has bitten us recently. It is based on scans of all ~61k lines (OnUpdate handlers, tickers, unit events, StaticPopups, debug leftovers, unbounded tables) and close reading of the hot spots and today's new Forever modules. Nothing was changed while writing this.
@@ -157,17 +198,20 @@ None found.
 - **Fix:** let `WithoutLocalData` take a path of any depth (`{"widgets","bags","goldData"}`, `{"widgets","bags","bankSlots"}`, `{"widgets","jumps","lifetime"}`) and add them to `localOnly`; extend the regression test (`settings_transfer_regressions`) with a gold table. Check `Core.lua` `KeyedStores` (the list of per-character stores) for any other store that lives in `UIThingsDB`.
 - **Done:** `WithoutLocalData` takes a path of any depth and the strip list now covers all personal or learned data: bag gold and bank-slot counts, jump totals, the Session Stats running session (including the GUID), gear-review ignores, M+ run history, consumable usage, in-progress flights, plus the existing Spell Macro/Bar Saver characters, blocked actions and dungeon bests. Companion variables are stripped the same way (Bags' per-character favorite/vendor marks, Action Bars' diagnostic log). Imports strip the same paths, so an old export string can't bring them in. Warehousing's per-character data and item rules live in `LunaUITweaks_WarehousingData`, which was never exported; the `warehousing` settings in `UIThingsDB` are UI options only. Test: `tests/settings_transfer_regressions.lua`.
 
-### 2. [NEW] Cast Procs baseline is wrong if the proc is already up when learning starts — `CastProcs.lua` `Read`
+### 2. [FIXED 2026-12-07] Cast Procs baseline is wrong if the proc is already up when learning starts — `CastProcs.lua` `Read`
 - The "usual" cast-time ratio is the highest ratio seen since the last wipe (`m.base[id]`), and `state` is wiped on `PLAYER_ENTERING_WORLD` and on every settings change. If you `/reload` or log in with Heating Up already stacked, the sped-up ratio becomes the baseline, the proc reads as "0 stacks" and no sound plays until the proc drops and the real ratio is seen.
-- **Fix:** persist the learned baseline per rule (it only depends on the spell and reference spell, and changes with gear/haste only slightly), or learn it out of combat / from `GetSpellBaseCooldown`-style base values if the API offers one; at minimum, keep `base` across `PLAYER_ENTERING_WORLD` (zoning doesn't change it) and wipe only on settings change.
+- **Done 2026-12-07:** the usual ratio is saved on the rule (`rule.base[reference name]`) and reloaded when the state is rebuilt, so a proc already up at login reads correctly; editing the rule clears it. Also guarded `SaveRule` against a rule without `spell` (12-05 Low #12).
+- *Original fix:* persist the learned baseline per rule (it only depends on the spell and reference spell, and changes with gear/haste only slightly), or learn it out of combat / from `GetSpellBaseCooldown`-style base values if the API offers one; at minimum, keep `base` across `PLAYER_ENTERING_WORLD` (zoning doesn't change it) and wipe only on settings change.
 
-### 3. [NEW] Cast Procs does 4–6 `C_Spell.GetSpellInfo(name)` lookups (each allocating a table plus a `pcall`) per rule on every batched `UNIT_AURA` — `CastProcs.lua` `ResolveID`/`CastTime`
+### 3. [FIXED 2026-12-07] Cast Procs does 4–6 `C_Spell.GetSpellInfo(name)` lookups (each allocating a table plus a `pcall`) per rule on every batched `UNIT_AURA` — `CastProcs.lua` `ResolveID`/`CastTime`
 - In combat `UNIT_AURA` for the player is frequent; the 0.05 s batching caps it at ~20 reads/s, each doing a name→ID lookup that never changes. 
-- **Fix:** cache `ResolveID` results per name (wipe on `SPELLS_CHANGED`, since ranks/new spells change the ID) and only the `castTime` lookup by ID stays per read.
+- **Done 2026-12-07:** `ResolveID` caches per name (dropped on settings change and `SPELLS_CHANGED`, which is registered only while a rule exists); a test counts the lookups.
+- *Original fix:* cache `ResolveID` results per name (wipe on `SPELLS_CHANGED`, since ranks/new spells change the ID) and only the `castTime` lookup by ID stays per read.
 
-### 4. [NEW] The Spell Macros page rescans the whole spellbook for each sequence row and step — `SpellMacrosPanel.lua` `Row` / `ShowSequence` → `Macros.StepIcon` → `Macros.Spellbook()`
+### 4. [FIXED 2026-12-07] The Spell Macros page rescans the whole spellbook for each sequence row and step — `SpellMacrosPanel.lua` `Row` / `ShowSequence` → `Macros.StepIcon` → `Macros.Spellbook()`
 - `Macros.Spellbook()` walks the full spellbook every call. `Refresh` runs on every `Changed()` (SPELLS_CHANGED, each bag change while the page is open, every checkbox), and each sequence in the list plus up to 6 steps calls it again, so one refresh can scan the book ~10 times.
-- **Fix:** `StepIcon(step, book)` taking the `book` the panel already built in `Refresh`.
+- **Done 2026-12-07:** `StepIcon(step, book)` and `KnownRacials(book)` take the book the panel scanned in `Refresh`; the remaining scans run once per button click. (This also covers 12-06 Low #5.)
+- *Original fix:* `StepIcon(step, book)` taking the `book` the panel already built in `Refresh`.
 
 ## Low
 
@@ -205,13 +249,14 @@ None found.
 
 ## Medium
 
-### 1. [NEW] Respec widgets can log a false respec when talent points are only *staged* — `widgets/Respec.lua` `Watch`
+### 1. [FIXED 2026-12-07] Respec widgets can log a false respec when talent points are only *staged* — `widgets/Respec.lua` `Watch`
 - A respec is inferred from "points spent fell". On a trait tree, un-picking a node in the talent window before committing may already lower `currency.spent` in the active config, and `TRAIT_CONFIG_UPDATED` fires on each edit. That would reset the timer to "now" and print the respec line for an edit that was never committed (and cancelling would raise it again, so the false time stays).
-- **Fix:** ignore changes while the talent frame has uncommitted edits (e.g. `C_Traits.ConfigHasStagedChanges(configID)` if present on Forever), or require the drop to persist across two checks. In-game check: pick and un-pick a node and see whether the chat line appears.
+- **Done 2026-12-07:** `TreeSpent` returns nothing while `C_Traits.ConfigHasStagedChanges(configID)` is true, so the baseline is untouched until the edit is committed (test in `respec_widget_regressions`). If Forever lacks that API the old behaviour remains; try pick/un-pick in-game.
+- *Original fix:* ignore changes while the talent frame has uncommitted edits (e.g. `C_Traits.ConfigHasStagedChanges(configID)` if present on Forever), or require the drop to persist across two checks. In-game check: pick and un-pick a node and see whether the chat line appears.
 - Related, by design: a respec done while the addon is not loaded (or on first login after install) is not seen, which is what `/lunarespec` is for.
 
-### 2. [NEW] The weekly step rule is still unconfirmed — `widgets/Respec.lua` (`stepDays`)
-Not a code defect, but the widgets show a countdown for a rule we could not verify (a web search found no source for either weekly or 30 days). Until someone confirms it in-game, the tooltip should say "assumed". `widgets.<key>.stepDays` already exists to change it; it has no UI.
+### 2. [FIXED 2026-12-07] The weekly step rule is still unconfirmed — `widgets/Respec.lua` (`stepDays`)
+Not a code defect, but the widgets show a countdown for a rule we could not verify (a web search found no source for either weekly or 30 days). Until someone confirms it in-game, the tooltip should say "assumed". **Done 2026-12-07:** the tooltip now says the rule is assumed and shows the days; `/lunarespec step <days>` sets `stepDays` for both widgets. (Still unconfirmed in-game.) `widgets.<key>.stepDays` already exists to change it; it has no UI.
 
 ## Low
 
@@ -233,3 +278,47 @@ Not a code defect, but the widgets show a countdown for a rule we could not veri
 - **Closed:** #1 (done 12-05), #5 (debug removed 12-06).
 - **Older, still true:** `Warehousing.lua:10` unused `autoBuyConfirmText`; `TalentManager` `for`-variable assignment; Forever auto-greed confirm for soulbound items; consolidation #3/#4/#5.
 - **In-game checks outstanding:** Auto Trade, rank presets, sequences and `/use`, racials, bank-slot count, taint note, respec widgets (the talent widget depends on the trait currency `spent` field).
+
+
+---
+
+# Review — 2026-12-07 (Mail Rules, mail expiry alert, Bags widget free slots, Blizzard numbers option, Auto Trade keep-20)
+
+Scope: everything since the 2026-12-06 review (v1.43.0 racials, v1.44.0, v1.45.0), read in full: `MailRules.lua` (693 lines), the Bags widget change, the `Combat.lua` Blizzard-numbers block, and the `AutoTrade.lua` surplus change. `MailRulesPanel.lua` was checked by scan (no StaticPopups, timers or `OnUpdate`). The suite is green (64/64). No fixes were made while writing this; the scrolling combat text experiment was built and removed within the day, so it leaves nothing to review.
+
+## High
+None found.
+
+## Medium
+
+### 1. [FIXED 2026-12-07] Auto Trade's "refused move" detection can never fire — `AutoTrade.lua:263`
+- `EventBus` calls callbacks as `callback(event, ...)`, but the handler is `function(addonName)`, so `addonName` is the string `"ADDON_ACTION_BLOCKED"` and `addonName == "LunaUITweaks"` is never true. `active.refused` is therefore never set.
+- Mostly harmless today: the next line also checks `CursorHasItem()`, which catches a refused `ClickTradeButton` because the stack stays on the cursor. But if the game ever refuses without leaving the item on the cursor, the stack is counted as placed.
+- **Done:** the handler is now `function(_, addonName)`; the test fires the event the way the bus does. (Original fix: `function(_, addonName)`, the same shape `BlockedActions.lua:82` uses: `function(event, who, func)`). Add a test that fires the event through the bus stub.)
+
+## Low
+
+2. **[NEW] `MailRules` mail subject is always "Luna mats"** (`MailRules.lua:361`) even when the rule sends armour, gems or anything else. Use a neutral subject ("Luna mail") or the first item's class name.
+3. **[NEW] Name rules miss uncached items** — `Facts()` reads `C_Item.GetItemNameByID`, which is nil until the item is cached, so a "Name contains" rule skips that stack until the next refresh. Fall back to `info.hyperlink` (the name is in the link) when the call returns nil.
+4. **[NEW] `MailRules.Refresh` rescans every bag slot and rule on each `BAG_UPDATE_DELAYED` while a mailbox or bank is open** (debounced to 0.3 s). Cheap for a handful of rules, but with many rules and the Warband bank included it is a few thousand lookups per bag change. Cache `Facts` per item ID between refreshes, or only rescan when `bag` contents changed.
+5. **[NEW] `MailRules.BankIDs` pulls from the Warband (account) bank too** (`Enum.BankType.Account`) without saying so on the button. Account-bound items are skipped because `isBound` is true, but tradable items in the Warband bank move to your bags. Intentional? If so, mention it in the button tooltip.
+6. **[NEW] The mail expiry guess (`expiryNew`) is only cleared by a mailbox scan,** so mail you read on another client or that was already opened still shows a "30 days from arrival" alert until your next visit. By design; worth a one-line note on the settings page.
+7. **[NEW] Bags widget: `BAG_UPDATE_DELAYED` now drives `UpdateContent`** for the widget (the earlier bank events are gone). `BagSpace()` allocates one table per call and runs for the text and again for the tooltip. Negligible, but the widget redraws on every bag batch even when its free count did not change; compare with the last string before `SetText`.
+8. **[NEW] `Combat.ApplyBlizzardNumbers` re-applies only on login and on the checkbox.** If another addon or the Interface options sets the CVars back to non-zero during the session, the numbers return until the next login. Re-check on `CVAR_UPDATE` (or `PLAYER_ENTERING_WORLD`) while `combatNumbers.hide` is on.
+9. **[NEW] `Combat.lua` Blizzard numbers: `PLAYER_LOGOUT` write-back is not run after a crash or `/reload` kill,** so the saved originals stay in `combatNumbers.saved` and the CVars stay at 0 — correct, since the next login keeps the older saved values (`saved[name] == nil` check). Noted as verified by reading; try once: tick, log out, check the Interface options show the original values.
+10. **[NEW] `AutoTrade` surplus counts stacks already in the trade window** (they stay in the bag, locked, until accepted), so on a second trade in the same minute the surplus is slightly overstated. Harmless: stacks are still capped by `FindStacks(..., active.surplus)`.
+
+## Verified / good
+- `MailRules.Collect`: `Public()` guards on `itemID`/`stackCount` before arithmetic; `keep` is applied per item over whole stacks; sending stops on `MAIL_FAILED`, the error event, a closed mailbox and an 8 s timeout, and `FinishSend` always clears the attachments.
+- `MailRules` never sends by itself (button only), skips bound, locked, quest, favourite/vendor-marked and Warehousing-tracked items, and its per-character stores (`rules`, `expiry`, `expiryNew`) are stripped from exports (`AddonVersionsPanel.lua:252`).
+- Handler argument order in `MailRules` (`OnError(_, _, message)`, `OnInteractionShow(_, type)`) matches the bus.
+- `combatNumbers.saved` is local-only (stripped from exports) and lives outside `combat`, so "Reset Defaults" cannot strand the CVars.
+- Line endings: `Combat.lua` and `AddonVersionsPanel.lua` were restored to their original mixed endings before release (the diff against v1.44.0 is 48 and 1 lines), so future diffs stay readable.
+
+## Status of earlier items
+- **Still open, unchanged:** 2026-12-06 #1 (Respec false drop while staged), #2 (step rule "assumed" note), Low #3–#8; 2026-12-05 #2 (Cast Procs baseline), #3 (`ResolveID` cache), #4 and 12-06 Low #5 (spellbook scans per panel refresh), #6, #7, #8, #9, #10 (AutoTrade stale `Step` timer), #11 (AutoTrade keyboard frame), #12 (`SaveRule` guard). None of these files changed since.
+- **Older, still true:** `Warehousing.lua:10` unused `autoBuyConfirmText`; `TalentManager` `for`-variable assignment; Forever auto-greed confirm for soulbound items; consolidation #3/#4/#5.
+- **In-game checks outstanding:** Combat page layout and the Blizzard numbers option (tick, log out and in, untick); Auto Trade keep-20 surplus; Mail Rules end to end (Forever recipient name format, Warband bank pull, expiry alert after login); the Bags widget free-slot tooltip; plus the 12-06 list (rank presets, sequences, racials, respec widgets, taint note).
+
+## Memory / performance summary
+No leaks. New per-event work: Mail Rules rescans on bag batches only while a mailbox or bank is open; the Bags widget redraws on bag batches while enabled. Both are small. The two worth tightening remain Cast Procs lookups (12-05 #3) and spellbook scans per panel refresh (12-05 #4).

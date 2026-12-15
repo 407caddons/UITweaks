@@ -260,7 +260,7 @@ end
 
 bus.Register("TRADE_SHOW", OnShow, "AutoTrade")
 -- A refused ClickTradeButton shows up as a blocked action: note it, then retry at your next input.
-bus.Register("ADDON_ACTION_BLOCKED", function(addonName)
+bus.Register("ADDON_ACTION_BLOCKED", function(_, addonName)
     if active and active.placing and addonName == "LunaUITweaks" then active.refused = true end
 end, "AutoTrade")
 bus.Register("TRADE_CLOSED", function() active = nil Glow(false) end, "AutoTrade")

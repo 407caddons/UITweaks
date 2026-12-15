@@ -89,7 +89,12 @@ function Setup.GeneralConvenience(panel, y)
     Check("talentPoints", "Show a reminder while you have unspent talent points (out of combat; move it in Layout Mode)", y - 385)
     Check("mailItems", "Show a list of every item in your mail beside the mailbox (click an item to take it from all mail)", y - 415)
     Check("groupBuffs", "List group members missing your buffs (out of combat; click an icon to cast; move it in Layout Mode)", y - 445)
-    Setup.GroupBuffList(panel, y - 480, Label, Slider)
+    local listY = y - 480
+    if addon.Client and addon.Client.isForever then
+        Check("groupBuffsGems", "Remind me to conjure my best mana gem when I have none (mages; click the icon to cast)", y - 475)
+        listY = y - 510
+    end
+    Setup.GroupBuffList(panel, listY, Label, Slider)
     Refresh()
 end
 -- Editable buff list for the current class (qualityOfLife/GroupBuffs.lua).

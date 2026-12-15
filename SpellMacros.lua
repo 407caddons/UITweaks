@@ -119,8 +119,9 @@ Macros.Racials = {
     "Gift of the Naaru", "Perception", "Cannibalize", "Quaking Palm", "Darkflight", "Rocket Jump", "Regeneratin'",
 }
 -- Racials in this character's spellbook, in the order of Macros.Racials.
-function Macros.KnownRacials()
-    local book, out = Macros.Spellbook(), {}
+function Macros.KnownRacials(book)
+    book = book or Macros.Spellbook()
+    local out = {}
     for _, name in ipairs(Macros.Racials) do
         if book[name] then out[#out + 1] = name end
     end
@@ -213,6 +214,9 @@ function Macros.WhenChoices()
         { value = "help,dead", label = "My target is a dead friend" },
         { value = "combat", label = "I'm in combat" },
         { value = "nocombat", label = "I'm out of combat" },
+        { value = "swimming", label = "I'm swimming" },
+        { value = "indoors", label = "I'm indoors" },
+        { value = "outdoors", label = "I'm outdoors" },
         { value = "mounted", label = "I'm mounted" },
         { value = "nomounted", label = "I'm not mounted" },
     }
@@ -306,7 +310,11 @@ function Macros.BuildSequence(e)
     local steps = Macros.SequenceSteps(e)
     if #steps > 0 then
         local reset = e.reset == nil and "combat" or e.reset
-        lines[2] = "/castsequence " .. (reset ~= "none" and ("reset=" .. reset .. " ") or "") .. table.concat(steps, ", ")
+        if reset == "none" then reset = nil end
+        -- resetSeconds: also start over after that long without a press (reset=5/combat).
+        local seconds = math.floor(tonumber(e.resetSeconds) or 0)
+        if seconds > 0 then reset = reset and (seconds .. "/" .. reset) or tostring(seconds) end
+        lines[2] = "/castsequence " .. (reset and ("reset=" .. reset .. " ") or "") .. table.concat(steps, ", ")
     end
     for _, line in ipairs(UseLines(e)) do lines[#lines + 1] = line end
     return table.concat(lines, "\n")
@@ -317,14 +325,14 @@ function Macros.ItemName(id, fallback)
     return type(name) == "string" and name or fallback
 end
 
-function Macros.StepIcon(step)
+function Macros.StepIcon(step, book)
     if not step then return 134400 end
     if step.item then
         local instant = (C_Item and C_Item.GetItemInfoInstant) or GetItemInfoInstant
         local ok, _, _, _, _, icon = pcall(instant or error, step.name)
         return ok and icon or 134400
     end
-    local spell = Macros.Spellbook()[step.name]
+    local spell = (book or Macros.Spellbook())[step.name]
     return Macros.Icon(spell and spell.id)
 end
 
@@ -469,6 +477,33 @@ function Macros.AddCombo(title)
     return e, not ok and message or nil
 end
 
+-- Druid forms macro: Aquatic Form when swimming, Cat Form indoors or in combat, Cheetah Form (else
+-- Travel Form) outdoors, otherwise Cat Form. Forms the character does not know are left out.
+function Macros.AddDruidForms()
+    local _, class = UnitClass("player")
+    if class ~= "DRUID" then return nil, "This macro is for druids." end
+    local book = Macros.Spellbook()
+    local function Known(name) return book[name] and name or nil end
+    local cat = Known("Cat Form")
+    if not cat then return nil, "You have not learned Cat Form." end
+    local aquatic, fast = Known("Aquatic Form"), Known("Cheetah Form") or Known("Travel Form")
+    local rules = {}
+    if aquatic then rules[#rules + 1] = { when = "swimming", name = aquatic, kind = "none" } end
+    rules[#rules + 1] = { when = "indoors", name = cat, kind = "none" }
+    rules[#rules + 1] = { when = "combat", name = cat, kind = "none" }
+    if fast then rules[#rules + 1] = { when = "outdoors", name = fast, kind = "none" } end
+    rules[#rules + 1] = { name = cat, kind = "none" }
+    local macro = NewMacroName("Druid forms")
+    if not macro then return nil, "No free macro name." end
+    local e = { combo = true, name = "Druid forms", macro = macro, rules = rules }
+    local spells = Macros.Spells()
+    spells[#spells + 1] = e
+    table.sort(spells, function(a, b) return a.name < b.name end)
+    local ok, message = Write(e, true)
+    Changed()
+    return e, not ok and message or nil
+end
+
 -- A new sequence macro (castsequence), empty, starting over when combat ends.
 function Macros.AddSequence(title)
     title = Trim(strtrim(title or ""), 40)
@@ -484,7 +519,7 @@ function Macros.AddSequence(title)
     return e, not ok and message or nil
 end
 
-local MAX_STEPS = 6
+local MAX_STEPS = 12
 Macros.MaxSteps = MAX_STEPS
 -- Adds a spell (item = false) or an item step; returns ok, message.
 function Macros.AddStep(e, name, item, id)

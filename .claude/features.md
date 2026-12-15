@@ -1,4 +1,4 @@
-# Feature ideas — 2026-11-27 (updated 2026-12-06) (focus: WoW Forever, Retail kept in mind)
+# Feature ideas — 2026-11-27 (updated 2026-12-07) (focus: WoW Forever, Retail kept in mind)
 
 No earlier file existed, so everything here is **[NEW]**. Ideas avoid needing a shipped database where possible; where one would be needed, it's called out.
 
@@ -57,4 +57,40 @@ Done since the last update: **#1 presets** (12-05), **respec cost widgets** (12-
 | 29 | **Performance panel in the config window** showing the `/luit perf` CPU and memory table | F+R | Medium | Data already exists in `Profiler.lua`; useful when someone reports "the core addon uses a lot of memory" |
 | 30 | **Taint log helper:** after a session with the taint note on, list the new `taintlog` lines naming Luna | F+R | Medium | Needs reading a log file the game writes, which addons cannot do; a better fit is a reminder to attach `/luit blocked` output |
 
-**Quickest wins right now:** #23, #26, #27, then the existing #9 trainer helper, #17 group buffs expiring, #16 spawn watch list.
+## Added 2026-12-07
+
+Done since the last update: **Mail Rules** (send chosen items to chosen characters, pull from the bank, 12-06), the **mail expiry alert** (12-06), **Blizzard floating numbers off switch** on the Combat page (12-07) and **Auto Trade keeps 20** (12-07). A scrolling combat text feature (3 frames) was built and **dropped** the same day: `UNIT_COMBAT` reports only the units you watch (player, target, nameplates), has no source and hides the amount, so it covers your target but not AoE.
+
+| # | Idea | Client | Ease | Notes |
+|---|---|---|---|---|
+| 31 | **Mail Rules: "send everything to my bank alt" quick rule** from an item's right-click or from Luna Bags (pick a character, one click adds an item rule) | F+R | Easy | `MailRules.AddRule` exists; the work is the menu entry. Avoids opening the config page to add one item |
+| 32 | **Mail Rules: rule preview on the config page** — list what is in your bags and bank right now per rule, so you can see a rule work before the mailbox | F+R | Easy | `M.Collect/Lines` already build this for the tooltip |
+| 33 | **Mail Rules: choose the mail subject** (or default to the first item's class) | F+R | Easy | Subject is fixed to "Luna mats" (code review 12-07 Low #2) |
+| 34 | **Auto mail-open helper:** "Take all" for money and attachments that Luna already counts in Mail Items, with a keep-free-bag-slots limit | F+R | Medium | Mail Items takes one item at a time already; a limit stops it filling the bags |
+| 35 | **Combat numbers: also hide Blizzard's incoming-damage and healing-received lines separately** (the CVars are separate) | F+R | Easy | Today one switch covers damage and healing; split it if you want one but not the other |
+| 36 | **Own damage numbers without a target limit:** build only from the damage meter's totals (per fight, not per hit) as a small window | R | Medium | Per-hit scrolling was dropped (no AoE). `C_DamageMeter` totals include AoE; fight-level, not floating numbers |
+| 37 | **Auto Trade for other classes' consumables** (food for any class that has it, bandages) | F | Easy | The module is mage-only because of conjured water. The item name, keep count and role split are already settings |
+| 38 | **Auto Trade: "keep" amount setting** (now fixed at 20) | F | Easy | `AutoTrade.keepForSelf` is a constant; add it to the page like the stack counts |
+| 39 | **Mail expiry: act on it** — a "Collect expiring mail" button at the mailbox that takes the soonest-expiring mail first | F+R | Medium | `GetInboxHeaderInfo` gives `daysLeft` per mail; Mail Items already does the taking |
+
+**Quickest wins right now:** #38, #33, #31, #32, then #23, #26, #27, #9 trainer helper, #17 group buffs expiring, #16 spawn watch list.
+
+**Earlier quick-win list (2026-12-06):** #23, #26, #27, then the existing #9 trainer helper, #17 group buffs expiring, #16 spawn watch list.
+
+
+## Added 2026-12-10
+
+Done since the last update: **Chat Dock** (proof of concept: flat chat docked to a frame), **Threat meter** as a damage meter type, **sequence reset after N seconds** and **12-step sequences**.
+
+| # | Idea | Client | Ease | Notes |
+|---|---|---|---|---|
+| 40 | **Threat warning:** sound or screen flash when your threat on the target passes a set percent | F+R | Medium | Only works where the value is readable; hidden values can't be compared, so test on both clients first |
+| 41 | **Sequence reset on a modifier** (`reset=shift/alt/ctrl`) | F+R | Easy | Three tick boxes joined into the same reset string as the seconds box |
+| 42 | **Duplicate a macro** (button on the Spell Macros page) | F+R | Easy | Copy the entry, give it a new macro name; saves rebuilding long sequences |
+| 43 | **Chat Dock: second dock** for one undocked window (loot or combat log) in another frame | F+R | Medium | Same placement code with a second target and window index. Fix code review 12-10 #2 first |
+| 44 | **Chat Dock: copy chat text** button that opens the current tab in a selectable box | F+R | Medium | `GetNumMessages` / `GetMessageInfo`; skip secret messages |
+| 45 | **Chat Dock: fade tabs until mouseover** | F+R | Easy | Alpha only, on the dock manager |
+| 46 | **New custom timers start enabled** | F+R | Easy | They are created unticked today, which is easy to miss |
+| 47 | **Custom timer "Test" button** that starts the bar now | F+R | Easy | Shows whether a timer works without pulling anything |
+
+**Quickest wins right now:** #46, #47, #41, #42.

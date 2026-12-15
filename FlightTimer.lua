@@ -18,9 +18,16 @@ local KIND, ICON = "flight", 132239
 local pending, flying, ticker
 
 local function DB() return UIThingsDB and UIThingsDB.encounterBars end
+-- With BigWigs loaded Luna's bars are off; the flight bar goes to BigWigs instead.
+local bwText
+local function Bridged()
+    local c = addon.CustomEncounterTimers
+    return c and c.BridgeWanted and c.BridgeWanted() and c.SendBar and true or false
+end
 local function Enabled()
     local db = DB()
-    return db and db.flights and addon.EncounterBars and addon.EncounterBars.IsActive()
+    if not (db and db.flights and addon.EncounterBars) then return false end
+    return addon.EncounterBars.IsActive() or Bridged()
 end
 local function ShortName(name)
     return type(name) == "string" and (name:match("^([^,]+)") or name) or "?"
@@ -81,6 +88,13 @@ end
 
 local function ShowBar(name, remaining, duration)
     if not Enabled() or not remaining or remaining <= 0 then return end
+    if not addon.EncounterBars.IsActive() then
+        local c = addon.CustomEncounterTimers
+        if bwText then c.StopBar(bwText) end
+        bwText = "Flight to " .. name
+        c.SendBar(bwText, math.min(remaining, 3600), ICON)
+        return
+    end
     addon.EncounterBars.StartExternalTimer(KIND, "Flight to " .. name, ICON, math.min(remaining, 3600), math.min(duration, 3600))
 end
 
@@ -91,6 +105,8 @@ end
 -- Landing: record a flight seen from takeoff (not one resumed after a /reload).
 local function Land()
     StopTicker()
+    if bwText and addon.CustomEncounterTimers and addon.CustomEncounterTimers.StopBar then addon.CustomEncounterTimers.StopBar(bwText) end
+    bwText = nil
     if addon.EncounterBars and addon.EncounterBars.StopExternalTimer then addon.EncounterBars.StopExternalTimer(KIND) end
     local flight = flying
     flying = nil

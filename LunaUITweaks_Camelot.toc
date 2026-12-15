@@ -68,12 +68,10 @@ BuffAlerts.lua
 ProcAlerts.lua
 CastProcs.lua
 AutoTrade.lua
-NameplateColors.lua
-NameplateQuestMarks.lua
-NameplateCastTarget.lua
 CooldownManager.lua
 SpellMacros.lua
 MailRules.lua
+ChatDock.lua
 BarSaver.lua
 qualityOfLife\QualityOfLife.lua
 qualityOfLife\Cursor.lua
@@ -111,6 +109,7 @@ widgets\XPRep.lua
 widgets\Haste.lua
 widgets\ManaRegen.lua
 widgets\Respec.lua
+widgets\ProfessionCooldowns.lua
 widgets\Crit.lua
 widgets\WaypointDistance.lua
 widgets\AddonComm.lua

@@ -16,14 +16,17 @@ local registered, pendingCheck = false, false
 
 local function DB() return UIThingsDB and UIThingsDB.castProcs end
 
+-- name -> spell ID; the lookup allocates, so it is cached until the spellbook changes (SPELLS_CHANGED).
+local idCache = {}
 local function ResolveID(name)
     if type(name) ~= "string" or name == "" then return nil end
+    if idCache[name] then return idCache[name] end
     local id
     if C_Spell and C_Spell.GetSpellInfo then
         local ok, info = pcall(C_Spell.GetSpellInfo, name)
         id = ok and type(info) == "table" and info.spellID or nil
     end
-    return type(id) == "number" and id or nil
+    if type(id) == "number" then idCache[name] = id return id end
 end
 
 local function CastTime(id)
@@ -52,7 +55,16 @@ function CastProcs.Read(rule)
     local tId = ResolveID(rule.spell)
     local tct = CastTime(tId)
     if not tct then return nil, "cannot read the cast time of " .. tostring(rule.spell) end
-    if m.target ~= tId then m.target, m.base = tId, {} end
+    -- The usual ratio is saved with the rule (rule.base[reference name]), so a proc that is already up
+    -- at login is not mistaken for the normal cast time.
+    rule.base = type(rule.base) == "table" and rule.base or {}
+    if m.target ~= tId then
+        m.target, m.base = tId, {}
+        for name, ratio in pairs(rule.base) do
+            local rid = ResolveID(name)
+            if rid and type(ratio) == "number" then m.base[rid] = ratio end
+        end
+    end
     local maxStacks = math.max(1, math.ceil(1 / rule.step) - 1)
     local used, topRel, below, detail = 0, nil, true, {}
     for _, refName in ipairs(rule.refs or {}) do
@@ -61,7 +73,7 @@ function CastProcs.Read(rule)
         if rct and rct > 0 and tct > 0 then
             local ratio = tct / rct
             local base = m.base[id]
-            if not base or ratio > base then base = ratio; m.base[id] = ratio end
+            if not base or ratio > base then base = ratio; m.base[id] = ratio; rule.base[refName] = ratio end
             local rel = ratio / base
             used = used + 1
             if not topRel or rel > topRel then topRel = rel end
@@ -110,15 +122,20 @@ local function OnAura(_, unit)
     C_Timer.After(0.05, Check)
 end
 
+local function OnSpellsChanged() wipe(idCache) wipe(state) end
+
 function CastProcs.UpdateSettings()
     local db = DB()
     local needed = db and db.enabled and db.rules and #db.rules > 0
     wipe(state)
+    wipe(idCache)
     if needed and not registered then
         bus.RegisterUnitEvent("UNIT_AURA", "player", OnAura, "CastProcs")
+        bus.Register("SPELLS_CHANGED", OnSpellsChanged, "CastProcs")
         registered = true
     elseif not needed and registered then
         bus.Unregister("UNIT_AURA", OnAura)
+        bus.Unregister("SPELLS_CHANGED", OnSpellsChanged)
         registered = false
     end
     if needed then C_Timer.After(0.5, Check) end
@@ -141,9 +158,10 @@ function CastProcs.SaveRule(spell, refs, percent, stacks, sound)
     local db = DB()
     db.rules = db.rules or {}
     local rule
-    for _, existing in ipairs(db.rules) do if existing.spell:lower() == spell:lower() then rule = existing end end
+    for _, existing in ipairs(db.rules) do if type(existing.spell) == "string" and existing.spell:lower() == spell:lower() then rule = existing end end
     if not rule then rule = {}; db.rules[#db.rules + 1] = rule end
     rule.spell, rule.refs, rule.step, rule.stacks, rule.sound, rule.enabled = spell, list, step, stacks, {preset = sound.preset}, true
+    rule.base = nil -- the usual cast-time ratio is learned again for the changed rule
     CastProcs.UpdateSettings()
     return true
 end
