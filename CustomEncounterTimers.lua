@@ -21,6 +21,24 @@ end
 function Custom.FormatTime(seconds)
     return seconds < 60 and tostring(seconds) or string.format("%d:%02d", math.floor(seconds / 60), seconds % 60)
 end
+-- "Times" list: gaps in seconds, "10, 12, 20" fires at 10, 22 and 42 s. Returns the list, or nil when
+-- empty/invalid (second result true for invalid).
+function Custom.ParseList(text)
+    text = Trim(text)
+    if text == "" then return nil end
+    local list = {}
+    for part in text:gmatch("[^,]+") do
+        local value = Custom.ParseTime(part)
+        if not value or #list >= 50 then return nil, true end
+        list[#list + 1] = value
+    end
+    return #list > 0 and list or nil, #list == 0
+end
+function Custom.FormatList(list)
+    local out = {}
+    for i, v in ipairs(list) do out[i] = Custom.FormatTime(v) end
+    return table.concat(out, ", ")
+end
 function Custom.GetTimers()
     local db = DB()
     -- User-requested reset of legacy sets; other encounter settings are untouched.
@@ -77,8 +95,35 @@ function Custom.SaveTimer(id, values)
     if values.trigger == "buff" and not ValidNumber(values.spellID, 1, 2147483647) then
         return nil, "Enter the spell ID of the buff."
     end
+    local stacks
+    if values.stacks then
+        local s = values.stacks
+        if type(s) ~= "table" or not ValidNumber(s.spellID, 1, 2147483647) or not ValidNumber(s.per, 1, 3600)
+            or not ValidNumber(s.wanted, 1, 100) then
+            return nil, "Stack timing needs a buff ID, seconds per stack (1–3600) and stacks wanted (1–100)."
+        end
+        stacks = {spellID = s.spellID, per = s.per, wanted = s.wanted, refresh = s.refresh ~= false}
+    end
+    local sequence
+    if values.sequence then
+        if type(values.sequence) ~= "table" or #values.sequence < 1 or #values.sequence > 50 then
+            return nil, "Times needs 1–50 entries."
+        end
+        sequence = {}
+        for i, v in ipairs(values.sequence) do
+            if not ValidNumber(v, 1, 3600) then return nil, "Times must be 1–3600 seconds each." end
+            sequence[i] = v
+        end
+    end
+    local count = values.count
+    if count ~= nil and not sequence then
+        if not ValidNumber(count, 1, 1000) then return nil, "Repeat count must be 1–1000 (blank = forever)." end
+        if values.interval == nil then return nil, "Repeat count needs a Repeat interval." end
+    end
     local timer = {id = id, name = name, enabled = not not values.enabled, trigger = values.trigger,
-        first = values.first, interval = values.interval}
+        first = sequence and sequence[1] or values.first, interval = not sequence and values.interval or nil,
+        stacks = stacks, sequence = sequence, repeatLast = sequence and values.repeatLast == true or nil,
+        count = not sequence and count or nil}
     if values.trigger == "cast" or values.trigger == "buff" then timer.spellID = values.spellID end
     -- Buff trigger only: cancel the running timer when the buff is lost.
     if values.trigger == "buff" and values.stopOnLoss then timer.stopOnLoss = true end
@@ -161,6 +206,35 @@ local function Persistent(run) return run.source.ignoreCombat == true end
 local function WipeCombatRuns()
     for id, run in pairs(runs) do if not Persistent(run) then runs[id] = nil end end
 end
+-- Player buff by spell ID. Forever's lookup by ID misses some auras (Well-Rested), so the buff list is scanned too.
+local function ScanAura(spellID)
+    if not (C_UnitAuras and C_UnitAuras.GetAuraDataByIndex) then return nil end
+    for i = 1, 40 do
+        local ok, aura = pcall(C_UnitAuras.GetAuraDataByIndex, "player", i, "HELPFUL")
+        if not ok or not aura then return nil end
+        if Public(aura.spellId) and aura.spellId == spellID then return aura end
+    end
+end
+-- Stacks of a player buff: 0 when absent, nil when unreadable (aura data hidden from addons).
+local function AuraStacks(spellID)
+    if C_Secrets and C_Secrets.ShouldAurasBeSecret and C_Secrets.ShouldAurasBeSecret() then return nil end
+    if not (C_UnitAuras and C_UnitAuras.GetPlayerAuraBySpellID) then return nil end
+    local ok, aura = pcall(C_UnitAuras.GetPlayerAuraBySpellID, spellID)
+    if not ok or not Public(aura) then return nil end
+    aura = aura or ScanAura(spellID)
+    if not aura then return 0 end
+    local n = aura.applications
+    return (type(n) == "number" and Public(n) and n > 1) and n or 1
+end
+-- "Length from buff stacks": seconds to reach the wanted stacks (one step at full stacks when
+-- refresh is on, 0 = no bar); nil when the stacks cannot be read.
+local function StackLength(stacks)
+    local have = AuraStacks(stacks.spellID)
+    if have == nil then return nil end
+    local missing = stacks.wanted - have
+    if missing > 0 then return missing * stacks.per, have end
+    return stacks.refresh ~= false and stacks.per or 0, have
+end
 local function Start(trigger, spellID, persistentOnly)
     local location = Custom.CaptureLocation()
     local now = GetTime()
@@ -168,10 +242,19 @@ local function Start(trigger, spellID, persistentOnly)
         if timer.enabled and timer.trigger == trigger and Matches(timer, location)
             and ((trigger ~= "cast" and trigger ~= "buff") or timer.spellID == spellID)
             and (not persistentOnly or timer.ignoreCombat) then
-            local entry = {custom = true, customKey = timer.id, name = timer.name, icon = Custom.GetIcon(timer),
-                duration = timer.first, ends = now + timer.first, firstEnd = now + timer.first, interval = timer.interval,
-                color = timer.color, countdown = timer.countdown, expirySound = timer.expirySound, spoken = {}}
-            runs[timer.id] = {source = timer, entries = {entry}}
+            local length, have = timer.first, nil
+            if timer.stacks then
+                local secs, n = StackLength(timer.stacks)
+                if secs then length, have = secs, n end -- unreadable: the typed first delay
+            end
+            if length > 0 then
+                local entry = {custom = true, customKey = timer.id, name = timer.name, icon = Custom.GetIcon(timer),
+                    duration = length, ends = now + length, firstEnd = now + length,
+                    interval = not timer.stacks and not timer.sequence and timer.interval or nil,
+                    maxRepeats = timer.count, seq = not timer.stacks and timer.sequence or nil, seqIndex = 1,
+                    repeatLast = timer.repeatLast, color = timer.color, countdown = timer.countdown, expirySound = timer.expirySound, spoken = {}}
+                runs[timer.id] = {source = timer, entries = {entry}, stacks = have}
+            end
         end
     end
 end
@@ -182,7 +265,8 @@ local function HasBuff(spellID)
     if C_UnitAuras and C_UnitAuras.GetPlayerAuraBySpellID then
         local ok, aura = pcall(C_UnitAuras.GetPlayerAuraBySpellID, spellID)
         if not ok or not Public(aura) then return nil end
-        return aura ~= nil
+        if aura ~= nil then return true end
+        return ScanAura(spellID) ~= nil
     end
     if not UnitBuff then return nil end
     for i = 1, 40 do
@@ -229,12 +313,37 @@ CheckBuffs = function(seedOnly)
     end
     return started
 end
+-- Stack timers: when the watched buff's stacks change, aim the bar at the time left to the wanted
+-- stacks from now (so the bar follows the real ticks). Reaching them finishes the bar.
+local function ReaimStacks()
+    local changed, now = false, GetTime()
+    for _, run in pairs(runs) do
+        local st = run.source.stacks
+        local _, entry = next(run.entries)
+        if st and run.stacks and entry then
+            local have = AuraStacks(st.spellID)
+            if have ~= nil and have ~= run.stacks then
+                run.stacks = have
+                local missing = st.wanted - have
+                if missing <= 0 then
+                    entry.ends = now -- reached: Append plays the expiry sound and removes it
+                else
+                    entry.duration = missing * st.per
+                    entry.ends, entry.firstEnd, entry.spoken = now + entry.duration, now + entry.duration, {}
+                end
+                changed = true
+            end
+        end
+    end
+    return changed
+end
 -- Returns true when an aura change started or stopped a timer (the caller redraws).
 function Custom.OnEvent(event, unit, castGUID, spellID)
     if not enabled then return end
     if event == "UNIT_AURA" then
         if not Public(unit) or unit ~= "player" then return end
-        return CheckBuffs(false)
+        local started = CheckBuffs(false)
+        return ReaimStacks() or started
     elseif event == "UNIT_SPELLCAST_SUCCEEDED" then
         if not Public(unit) or unit ~= "player" or not Public(spellID) or type(spellID) ~= "number" then return end
         if not InCombatLockdown() then
@@ -291,12 +400,32 @@ function Custom.Append(list, now)
                 if addon.EncounterBars and addon.EncounterBars.FinishCustomCountdown then
                     addon.EncounterBars.FinishCustomCountdown(entry, entry.ends - now)
                 end
-                if entry.interval then
+                if entry.seq then
+                    -- "Times" list: next gap(s); skip entries already past after a hitch (no burst).
+                    local idx, ends = entry.seqIndex, entry.ends
+                    repeat
+                        idx = idx + 1
+                        if idx > #entry.seq then idx = entry.repeatLast and #entry.seq or nil end
+                        if idx then ends = ends + entry.seq[idx] end
+                    until not idx or ends > now
+                    if idx then
+                        entry = { custom = true, customKey = entry.customKey, name = entry.name, icon = entry.icon,
+                            duration = entry.seq[idx], firstEnd = ends, ends = ends, spoken = {},
+                            seq = entry.seq, seqIndex = idx, repeatLast = entry.repeatLast,
+                            color = entry.color, countdown = entry.countdown, expirySound = entry.expirySound }
+                        run.entries[key] = entry
+                    else
+                        run.entries[key] = nil
+                        entry = nil
+                    end
+                elseif entry.interval and (not entry.maxRepeats
+                    or math.floor((now - entry.firstEnd) / entry.interval) + 1 <= entry.maxRepeats) then
                     -- Skip missed occurrences after a hitch; never replay a burst of alerts.
                     local occurrence = math.floor((now - entry.firstEnd) / entry.interval) + 1
                     entry = { custom = true, customKey = entry.customKey, name = entry.name, icon = entry.icon,
                         duration = entry.interval, firstEnd = entry.firstEnd, interval = entry.interval,
                         ends = entry.firstEnd + occurrence * entry.interval, spoken = {},
+                        maxRepeats = entry.maxRepeats,
                         color = entry.color, countdown = entry.countdown, expirySound = entry.expirySound }
                     run.entries[key] = entry
                 else

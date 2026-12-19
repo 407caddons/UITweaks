@@ -4,7 +4,7 @@ local Custom, H = addon.CustomEncounterTimers, addon.ConfigHelpers
 function Custom.CreateEditor(parent, y)
     local root = CreateFrame("Frame", nil, parent)
     root:SetPoint("TOPLEFT", 0, y)
-    root:SetSize(550, 860)
+    root:SetSize(550, 996)
     H.CreateSectionHeader(root, "Custom timers", 0)
     local function Label(owner, text, x, top, width)
         local f = owner:CreateFontString(nil, "OVERLAY", "LunaFontHighlight")
@@ -25,7 +25,7 @@ function Custom.CreateEditor(parent, y)
     Label(root, "Independent timers, sorted A–Z. Green = enabled; grey = disabled. Timers run only in combat unless set to ignore combat.", 20, -32, 510)
     local list = CreateFrame("ScrollFrame", nil, root, "UIPanelScrollFrameTemplate")
     list:SetPoint("TOPLEFT", 20, -110)
-    list:SetSize(175, 620)
+    list:SetSize(175, 756)
     local child = CreateFrame("Frame", nil, list)
     child:SetSize(175, 1)
     list:SetScrollChild(child)
@@ -33,10 +33,10 @@ function Custom.CreateEditor(parent, y)
     local empty = Label(root, "No custom timers. Click Add timer to create one.", 20, -118, 170)
     local editor = CreateFrame("Frame", nil, root)
     editor:SetPoint("TOPLEFT", 235, -78)
-    editor:SetSize(300, 660)
+    editor:SetSize(300, 796)
     local selected, loading, confirmDelete, ownsPicker
     local drafts = {}
-    local message = Label(root, "Select a timer or click Add timer.", 20, -752, 510)
+    local message = Label(root, "Select a timer or click Add timer.", 20, -888, 510)
     local function Dirty()
         if loading or selected == nil then return end
         confirmDelete = nil
@@ -179,24 +179,74 @@ function Custom.CreateEditor(parent, y)
         spell:ClearFocus()
         HideSearch()
     end)
-    local first = Edit("First delay (20 or 2:20)", 0, -223, 145, 8)
-    local repeatBox = Edit("Repeat (blank = once)", 155, -223, 145, 8)
-    local subzone = Edit("Subzone name", 0, -288, 300)
-    local map = Edit("Instance/map ID", 0, -350, 125, 10)
-    Label(editor, "Clear both location fields for anywhere.", 0, -402, 300)
-    local countdownDD = Dropdown("Countdown", -420)
+    -- Times: gaps in seconds, "1:00, 2:00" fires at 1:00 and 3:00; "Repeat the last time" then repeats
+    -- the last gap until the fight ends. Replaces First delay and Repeat.
+    local times = Edit("Times (gaps: 20, 2:20, ...)", 0, -223, 300, 300)
+    local repeatLast = CreateFrame("CheckButton", nil, editor, "ChatConfigCheckButtonTemplate")
+    repeatLast:SetPoint("TOPLEFT", 0, -274)
+    repeatLast.Text:SetText("Repeat the last time")
+    repeatLast:SetScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+        GameTooltip:SetText("Repeat the last time")
+        GameTooltip:AddLine("Each entry is the wait after the previous one. \"1:00, 2:00\" fires at 1:00 and 3:00 then stops; with this on it fires at 1:00 and then every 2:00.", 1, 1, 1, true)
+        GameTooltip:Show()
+    end)
+    repeatLast:SetScript("OnLeave", GameTooltip_Hide)
+    local preview = Label(editor, "", 0, -302, 300)
+    local function TimesPreview()
+        local list, bad = Custom.ParseList(times:GetText())
+        if bad then preview:SetText("|cffff6060Invalid: 1–3600 s each, separated by commas, up to 50.|r")
+        elseif not list then preview:SetText("Enter at least one time.")
+        else
+            local at, out = 0, {}
+            for i, gap in ipairs(list) do at = at + gap; out[i] = Custom.FormatTime(at) end
+            preview:SetText("Fires at " .. table.concat(out, ", ")
+                .. (repeatLast:GetChecked() and (", then every " .. Custom.FormatTime(list[#list])) or ""))
+        end
+    end
+    repeatLast:SetScript("OnClick", function() TimesPreview() Dirty() end)
+    times:HookScript("OnTextChanged", TimesPreview)
+    -- Length from buff stacks: seconds = (stacks wanted - stacks now) x seconds per stack, re-aimed
+    -- on every stack change. The buff need not be the trigger.
+    local stackMode = CreateFrame("CheckButton", nil, editor, "ChatConfigCheckButtonTemplate")
+    stackMode:SetPoint("TOPLEFT", 0, -338)
+    stackMode.Text:SetText("Length from buff stacks")
+    local stackBuff = Edit("Stack buff ID", 0, -368, 100, 10)
+    local stackPer = Edit("Secs / stack", 105, -368, 95, 5)
+    local stackWanted = Edit("Stacks wanted", 205, -368, 95, 3)
+    local stackRefresh = CreateFrame("CheckButton", nil, editor, "ChatConfigCheckButtonTemplate")
+    stackRefresh:SetPoint("TOPLEFT", 170, -338)
+    stackRefresh.Text:SetText("One step at full")
+    stackRefresh:SetScript("OnClick", Dirty)
+    local function StackEnable()
+        local on = stackMode:GetChecked() and true or false
+        for _, box in ipairs({stackBuff, stackPer, stackWanted}) do box:SetEnabled(on) end
+        stackRefresh:SetEnabled(on)
+    end
+    stackMode:SetScript("OnClick", function() StackEnable() Dirty() end)
+    stackMode:SetScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+        GameTooltip:SetText("Length from buff stacks")
+        GameTooltip:AddLine("The bar shows the time left to reach the wanted stacks of a buff: (stacks wanted - stacks now) x seconds per stack, re-aimed when the stacks change, finished when they are reached. The buff can differ from the trigger. First delay is only used if the stacks cannot be read; Repeat is ignored. \"One step at full\" still shows one step when you already have all stacks (a refresh).", 1, 1, 1, true)
+        GameTooltip:Show()
+    end)
+    stackMode:SetScript("OnLeave", GameTooltip_Hide)
+    local subzone = Edit("Subzone name", 0, -424, 300)
+    local map = Edit("Instance/map ID", 0, -486, 125, 10)
+    Label(editor, "Clear both location fields for anywhere.", 0, -538, 300)
+    local countdownDD = Dropdown("Countdown", -556)
     local countdown = "default"
-    local expiryDD = Dropdown("Expiry sound", -482)
+    local expiryDD = Dropdown("Expiry sound", -618)
     local expiry = "none"
     local defaultColor = CreateFrame("CheckButton", nil, editor, "ChatConfigCheckButtonTemplate")
-    defaultColor:SetPoint("TOPLEFT", 0, -547)
+    defaultColor:SetPoint("TOPLEFT", 0, -683)
     defaultColor.Text:SetText("Use default colour")
     defaultColor:SetScript("OnClick", Dirty)
     local color = {r = 1, g = 1, b = 1}
     local swatch = H.CreateColorSwatch(editor, "Override colour", color, function()
         defaultColor:SetChecked(false)
         Dirty()
-    end, 0, -584, false)
+    end, 0, -720, false)
     if swatch then swatch:HookScript("OnClick", function() ownsPicker = true end) end
     local function ClosePicker()
         if ownsPicker and ColorPickerFrame then ColorPickerFrame:Hide() end
@@ -206,15 +256,37 @@ function Custom.CreateEditor(parent, y)
         return {name = name:GetText(), enabled = not not enabled:GetChecked(),
             ignoreCombat = not not ignoreCombat:GetChecked(), trigger = trigger,
             stopOnLoss = not not stopOnLoss:GetChecked(),
-            spell = spell:GetText(), first = first:GetText(), repeatText = repeatBox:GetText(),
+            stackMode = not not stackMode:GetChecked(), stackBuff = stackBuff:GetText(), stackPer = stackPer:GetText(),
+            stackWanted = stackWanted:GetText(), stackRefresh = not not stackRefresh:GetChecked(),
+            times = times:GetText(), repeatLast = not not repeatLast:GetChecked(),
+            spell = spell:GetText(),
             subzone = subzone:GetText(), map = map:GetText(), countdown = countdown, expiry = expiry,
             defaultColor = not not defaultColor:GetChecked(), color = {r = color.r, g = color.g, b = color.b}}
+    end
+    -- The editor shows every timer as a Times list; older first/repeat timers convert (first, interval
+    -- repeating, or first plus count repeats written out).
+    local function TimesList(timer)
+        if timer.sequence then return timer.sequence end
+        local list = {timer.first}
+        if timer.interval then
+            for _ = 1, timer.count and math.min(timer.count, 49) or 1 do list[#list + 1] = timer.interval end
+        end
+        return list
+    end
+    local function TimesText(timer) return Custom.FormatList(TimesList(timer)) end
+    local function TimesRepeat(timer)
+        if timer.sequence then return timer.repeatLast == true end
+        return timer.interval ~= nil and timer.count == nil
     end
     local function Values(timer)
         return {name = timer.name, enabled = timer.enabled, ignoreCombat = timer.ignoreCombat == true,
             trigger = timer.trigger, stopOnLoss = timer.stopOnLoss == true,
-            spell = timer.spellID and tostring(timer.spellID) or "", first = Custom.FormatTime(timer.first),
-            repeatText = timer.interval and Custom.FormatTime(timer.interval) or "",
+            stackMode = timer.stacks ~= nil, stackBuff = timer.stacks and tostring(timer.stacks.spellID) or "",
+            stackPer = timer.stacks and tostring(timer.stacks.per) or "60",
+            stackWanted = timer.stacks and tostring(timer.stacks.wanted) or "",
+            stackRefresh = not timer.stacks or timer.stacks.refresh ~= false,
+            times = TimesText(timer), repeatLast = TimesRepeat(timer),
+            spell = timer.spellID and tostring(timer.spellID) or "",
             subzone = timer.location and timer.location.subzone or "",
             map = timer.location and tostring(timer.location.instanceID) or "",
             countdown = timer.countdown == nil and "default" or (timer.countdown and "on" or "off"),
@@ -249,8 +321,15 @@ function Custom.CreateEditor(parent, y)
             spell:SetEnabled(UsesSpell(trigger))
             stopOnLoss:SetChecked(v.stopOnLoss)
             stopOnLoss:SetEnabled(trigger == "buff")
-            first:SetText(v.first)
-            repeatBox:SetText(v.repeatText)
+            stackMode:SetChecked(v.stackMode)
+            stackBuff:SetText(v.stackBuff)
+            stackPer:SetText(v.stackPer)
+            stackWanted:SetText(v.stackWanted)
+            stackRefresh:SetChecked(v.stackRefresh)
+            StackEnable()
+            times:SetText(v.times)
+            repeatLast:SetChecked(v.repeatLast)
+            TimesPreview()
             subzone:SetText(v.subzone)
             map:SetText(v.map)
             countdown = v.countdown
@@ -341,7 +420,7 @@ function Custom.CreateEditor(parent, y)
             UIDropDownMenu_AddButton(item)
         end
     end)
-    Button(editor, "Use current subzone", 140, -374, 160, function()
+    Button(editor, "Use current subzone", 140, -510, 160, function()
         local location, err = Custom.CaptureLocation()
         if not location then
             message:SetText(err)
@@ -361,18 +440,20 @@ function Custom.CreateEditor(parent, y)
         name:SetFocus()
         name:HighlightText()
     end)
-    Button(editor, "Save", 0, -626, 90, function()
+    Button(editor, "Save", 0, -762, 90, function()
         local v = Read()
-        local repeatText = v.repeatText:match("^%s*(.-)%s*$")
-        local interval = repeatText ~= "" and Custom.ParseTime(repeatText) or nil
-        if repeatText ~= "" and not interval then
-            message:SetText("Invalid repeat interval.")
+        local list = Custom.ParseList(v.times)
+        if not list then
+            message:SetText("Enter the times: 1–3600 s gaps separated by commas (up to 50), e.g. 1:00, 2:00.")
             return
         end
         local data = {name = v.name, enabled = v.enabled, ignoreCombat = v.ignoreCombat, trigger = v.trigger,
-            stopOnLoss = v.stopOnLoss,
-            first = Custom.ParseTime(v.first),
-            interval = interval, spellID = tonumber(v.spell), expirySound = v.expiry}
+            stopOnLoss = v.stopOnLoss, first = list[1], sequence = list, repeatLast = v.repeatLast,
+            spellID = tonumber(v.spell), expirySound = v.expiry}
+        if v.stackMode then
+            data.stacks = {spellID = tonumber(v.stackBuff), per = tonumber(v.stackPer), wanted = tonumber(v.stackWanted),
+                refresh = v.stackRefresh}
+        end
         if countdown ~= "default" then data.countdown = countdown == "on" end
         if not v.defaultColor then data.color = v.color end
         local sub = v.subzone:match("^%s*(.-)%s*$")
@@ -388,11 +469,11 @@ function Custom.CreateEditor(parent, y)
         addon.EncounterBars.UpdateSettings()
         message:SetText("Saved. Starts on the next matching trigger; an active timer is cancelled.")
     end)
-    Button(editor, "Revert", 100, -626, 90, function()
+    Button(editor, "Revert", 100, -762, 90, function()
         drafts[selected] = nil
         Select(selected, true)
     end)
-    Button(editor, "Delete", 200, -626, 90, function()
+    Button(editor, "Delete", 200, -762, 90, function()
         if selected == nil then return end
         if confirmDelete ~= selected then
             confirmDelete = selected
@@ -405,10 +486,10 @@ function Custom.CreateEditor(parent, y)
         addon.EncounterBars.UpdateSettings()
     end)
     H.CreateColorSwatch(root, "Default custom timer colour", UIThingsDB.encounterBars.customColor,
-        addon.EncounterBars.UpdateSettings, 20, -820)
+        addon.EncounterBars.UpdateSettings, 20, -956)
     root:SetScript("OnHide", function()
         HideSearch()
-        for _, box in ipairs({name, spell, first, repeatBox, subzone, map}) do box:ClearFocus() end
+        for _, box in ipairs({name, spell, times, stackBuff, stackPer, stackWanted, subzone, map}) do box:ClearFocus() end
         ClosePicker()
     end)
     root:SetScript("OnShow", function()

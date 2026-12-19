@@ -35,6 +35,7 @@ function Bars.RegisterConfig()
                 local s = global and db or db.bars[Bars.definitions[selected][1]]
                 s[key] = not not self:GetChecked()
                 Bars.Apply("setting")
+                if Bars.ForcePageOne then Bars.ForcePageOne() end
                 Bars.RefreshConfig()
             end)
             controls[#controls + 1] = {frame = check, key = key, global = global}
@@ -65,6 +66,9 @@ function Bars.RegisterConfig()
         end
         Label("Action Bars — prototype", 16, -16)
         Check("Enable Luna action bars", -48, "enabled", true)
+        Check("Keep bar 1 on page 1", -48, "forcePage1", true)
+        controls[#controls].frame:ClearAllPoints()
+        controls[#controls].frame:SetPoint("TOPLEFT", 260, -48)
         local selection = Label("", 20, -92)
         Button("Previous", 20, -118, 100, function()
             selected = (selected - 2) % #Bars.definitions + 1
@@ -138,7 +142,7 @@ function Bars.RegisterConfig()
                     if not control.frame:HasFocus() then control.frame:SetText(tostring(value)) end
                 else control.frame:SetChecked(value) end
             end
-            status:SetText(Bars.Conflict() and ("Paused: " .. Bars.Conflict() .. " is loaded.") or (Bars.pending and "Layout update waiting for combat to end." or "Blizzard bindings, paging and visibility are preserved."))
+            status:SetText(Bars.Conflict() and ("Paused: " .. Bars.Conflict() .. " is loaded.") or (Bars.pending and "Layout update waiting for combat to end." or (db.forcePage1 and "Blizzard bindings and visibility are preserved; bar 1 is kept on page 1." or "Blizzard bindings, paging and visibility are preserved.")))
         end
         local function ResizeContent()
             local width = math.max(1, scroll:GetWidth())

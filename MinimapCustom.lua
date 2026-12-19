@@ -175,7 +175,14 @@ local function HideDefaultDecorations()
         if MinimapCluster.BorderTop then MinimapCluster.BorderTop:Hide() end
 
         -- Zone text (always hide, we have our own)
-        if MinimapCluster.ZoneTextButton then MinimapCluster.ZoneTextButton:Hide() end
+        -- Blizzard re-shows this button on zone changes, so it is also made invisible and
+        -- click-through (plain calls: frame hooks here would taint the shared Button prototype).
+        local zoneButton = MinimapCluster.ZoneTextButton
+        if zoneButton then
+            zoneButton:Hide()
+            zoneButton:SetAlpha(0)
+            zoneButton:EnableMouse(false)
+        end
 
         -- Tracking button (conditionally hidden)
         if MinimapCluster.Tracking then MinimapCluster.Tracking:Hide() end

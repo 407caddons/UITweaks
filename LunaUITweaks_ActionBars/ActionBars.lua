@@ -25,6 +25,15 @@ local function Tick()
         for _, state in pairs(Bars.states) do state.border:SetAlpha(1) end
     end
 end
+-- Optional (forcePage1, off by default): action bar 1 stays on page 1: something (a mouse wheel binding, page keys) can scroll it to
+-- page 2. Changing the page is protected in combat, so it waits for PLAYER_REGEN_ENABLED.
+local function ForcePageOne()
+    if InCombatLockdown() or not GetActionBarPage or not ChangeActionBarPage then return end
+    local db = Bars.Settings()
+    if not (db.enabled and db.forcePage1) or Bars.Conflict() or Bars.EditModeActive() then return end
+    if GetActionBarPage() ~= 1 then ChangeActionBarPage(1) end
+end
+Bars.ForcePageOne = ForcePageOne -- the settings checkbox applies at once
 local function Initialize()
     if initialized then return end
     initialized = true
@@ -32,11 +41,12 @@ local function Initialize()
     Bars.Log("initialize combat=" .. tostring(InCombatLockdown()))
     -- Eager setup: never wait for PLAYER_ENTERING_WORLD or a timer to establish the layout.
     Bars.Apply("ADDON_LOADED")
+    ForcePageOne()
     Bars.RegisterConfig()
     LunaUITweaksAPI.RegisterLayoutParticipant("LunaUITweaks_ActionBars", Bars.RefreshHandles)
     C_Timer.NewTicker(1, Tick)
 end
-for _, event in ipairs({"ADDON_LOADED", "PLAYER_LOGIN", "PLAYER_ENTERING_WORLD", "PLAYER_REGEN_ENABLED", "PLAYER_REGEN_DISABLED", "ADDON_ACTION_BLOCKED", "ADDON_ACTION_FORBIDDEN"}) do events:RegisterEvent(event) end
+for _, event in ipairs({"ADDON_LOADED", "PLAYER_LOGIN", "PLAYER_ENTERING_WORLD", "PLAYER_REGEN_ENABLED", "PLAYER_REGEN_DISABLED", "ACTIONBAR_PAGE_CHANGED", "ADDON_ACTION_BLOCKED", "ADDON_ACTION_FORBIDDEN"}) do events:RegisterEvent(event) end
 events:SetScript("OnEvent", function(_, event, arg1, arg2)
     if event == "ADDON_LOADED" and arg1 == addonName then
         Initialize()
@@ -45,6 +55,8 @@ events:SetScript("OnEvent", function(_, event, arg1, arg2)
     if not initialized then return end
     if event == "ADDON_ACTION_BLOCKED" or event == "ADDON_ACTION_FORBIDDEN" then
         if arg1 == addonName then Bars.Log(event .. ": " .. tostring(arg2)) end
+    elseif event == "ACTIONBAR_PAGE_CHANGED" then
+        ForcePageOne()
     elseif event == "PLAYER_REGEN_DISABLED" then
         Bars.Log("combat began")
         Bars.RefreshHandles()
@@ -53,6 +65,7 @@ events:SetScript("OnEvent", function(_, event, arg1, arg2)
         if Bars.Conflict() then Bars.Apply("addon conflict") end
     else
         Bars.Log(event .. " combat=" .. tostring(InCombatLockdown()))
+        ForcePageOne()
         Bars.Apply(event)
     end
 end)

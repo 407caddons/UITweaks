@@ -17,6 +17,7 @@ function Bars.Settings()
     if type(LunaUITweaksActionBarsDB) ~= "table" then LunaUITweaksActionBarsDB = {} end
     local db = LunaUITweaksActionBarsDB
     db.enabled = db.enabled ~= false
+    db.forcePage1 = db.forcePage1 == true -- off unless ticked
     if type(db.bars) ~= "table" then db.bars = {} end
     for i, definition in ipairs(Bars.definitions) do
         local key = definition[1]
